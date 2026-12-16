@@ -1,24 +1,42 @@
 package com.hilthongames.backend.common;
 
 import java.util.List;
-import java.util.Objects;
 
 /**
- * The body of every error response, so clients can rely on one shape.
+ * Why a request was refused, carried by {@link Result.Failure}. The web layer
+ * turns it into an RFC 9457 problem
+ * response.
  *
- * @param code    a stable, machine-readable code such as {@code not_found}
- * @param message a human-readable explanation
- * @param details optional extra information, for example one entry per invalid field
+ * @param code   fixed text that programs can check
+ * @param errors the wrong fields, when the input is at fault
  */
-public record ApiError(String code, String message, List<String> details) {
+public record ApiError(int status, String code, String message, List<FieldError> errors) {
 
-    public ApiError {
-        Objects.requireNonNull(code, "code");
-        Objects.requireNonNull(message, "message");
-        details = details == null ? List.of() : List.copyOf(details);
+    public record FieldError(String field, String message) {
     }
 
-    public static ApiError of(String code, String message) {
-        return new ApiError(code, message, List.of());
+    public ApiError {
+        errors = List.copyOf(errors);
+    }
+
+    public static ApiError of(int status, String code, String message) {
+        return new ApiError(status, code, message, List.of());
+    }
+
+    public static ApiError invalid(String message) {
+        return of(400, "invalid_request", message);
+    }
+
+    static ApiError invalid(List<FieldError> errors) {
+        String message = String.join(" ", errors.stream().map(e -> e.field() + " " + e.message()).toList());
+        return new ApiError(400, "invalid_request", message, errors);
+    }
+
+    public static ApiError notFound(String what) {
+        return of(404, "not_found", what + " was not found.");
+    }
+
+    public static ApiError conflict(String code, String message) {
+        return of(409, code, message);
     }
 }
