@@ -11,6 +11,10 @@ import java.util.UUID;
  * @param name    an email address, or "admin key"
  */
 public record Caller(UUID staffId, String name, Set<Permission> permissions) {
+    public Caller {
+        permissions = Set.copyOf(permissions);
+    }
+
     public static Caller adminKey() {
         return new Caller(null, "admin key", EnumSet.allOf(Permission.class));
     }

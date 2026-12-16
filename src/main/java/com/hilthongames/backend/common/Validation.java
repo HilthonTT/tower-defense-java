@@ -17,7 +17,7 @@ public final class Validation {
 
     private final List<ApiError.FieldError> errors = new ArrayList<>();
 
-    /** Records an error the field already has one. */
+    /** Records an error unless the field already has one. */
     public Validation that(boolean ok, String field, String message) {
         if (!ok && errors.stream().noneMatch(e -> e.field().equals(field))) {
             errors.add(new ApiError.FieldError(field, message));

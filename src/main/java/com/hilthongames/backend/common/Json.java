@@ -17,7 +17,7 @@ import java.time.Instant;
 import java.util.Optional;
 
 public final class Json {
-    private static SimpleModule TIME = new SimpleModule()
+    private static final SimpleModule TIME = new SimpleModule()
             .addSerializer(Instant.class, new JsonSerializer<>() {
                 @Override
                 public void serialize(Instant value, JsonGenerator out, SerializerProvider p) throws IOException {

@@ -44,8 +44,18 @@ public final class PasswordHasher implements AutoCloseable {
             throw new IllegalStateException("Unknown password hash format");
         }
         final String[] parts = hash.substring(PREFIX.length()).split("\\$");
-        final byte[] actual = derive(password, Base64.getDecoder().decode(parts[0]));
-        return MessageDigest.isEqual(Base64.getDecoder().decode(parts[1]), actual);
+        final byte[] salt;
+        final byte[] expected;
+        try {
+            if (parts.length != 2) {
+                throw new IllegalArgumentException("expected salt$hash");
+            }
+            salt = Base64.getDecoder().decode(parts[0]);
+            expected = Base64.getDecoder().decode(parts[1]);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("Malformed password hash", e);
+        }
+        return MessageDigest.isEqual(expected, derive(password, salt));
     }
 
     private byte[] derive(final String password, final byte[] salt) {
@@ -65,7 +75,7 @@ public final class PasswordHasher implements AutoCloseable {
     }
 
     @Override
-    public void close() throws Exception {
+    public void close() {
         threads.close();
     }
 }

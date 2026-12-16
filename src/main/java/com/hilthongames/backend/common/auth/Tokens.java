@@ -44,8 +44,15 @@ public interface Tokens {
         private final HmacKey key;
         private final JwtConsumer consumer;
 
+        /** HS512 needs a key of at least 512 bits. */
+        public static final int MIN_SECRET_BYTES = 64;
+
         public Local(byte[] secret) {
-            key = new HmacKey(secret);
+            if (secret == null || secret.length < MIN_SECRET_BYTES) {
+                throw new IllegalArgumentException(
+                        "The token secret must be at least " + MIN_SECRET_BYTES + " bytes for HS512.");
+            }
+            key = new HmacKey(secret.clone());
             consumer = new JwtConsumerBuilder()
                     .setJwsAlgorithmConstraints(
                             new AlgorithmConstraints(ConstraintType.PERMIT, AlgorithmIdentifiers.HMAC_SHA512))
@@ -110,7 +117,9 @@ public interface Tokens {
         public Optional<Identity> verify(String token) {
             try {
                 JwtClaims claims = consumer.processToClaims(token);
-                boolean verified = Boolean.TRUE.equals(claims.getClaimValue("email_verified"));
+                // Some providers send email_verified as the string "true".
+                Object emailVerified = claims.getClaimValue("email_verified");
+                boolean verified = Boolean.TRUE.equals(emailVerified) || "true".equals(emailVerified);
                 return Optional.of(new Identity(claims.getSubject(), 0,
                         verified ? claims.getStringClaimValue("email") : null));
             } catch (InvalidJwtException e) {
