@@ -1,8 +1,11 @@
-FROM gradle:8.14-jdk21 AS build
+FROM eclipse-temurin:21-jdk AS build
 WORKDIR /src
-COPY settings.gradle.kts build.gradle.kts ./
+# The wrapper pins the Gradle version, so the image builds with the same one as your machine.
+COPY gradlew settings.gradle.kts build.gradle.kts ./
+COPY gradle ./gradle
+RUN sh ./gradlew --no-daemon --version
 COPY src/main ./src/main
-RUN gradle --no-daemon installDist
+RUN sh ./gradlew --no-daemon installDist
 
 FROM eclipse-temurin:21-jre-alpine
 RUN adduser -D -u 10001 game

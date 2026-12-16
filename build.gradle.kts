@@ -9,19 +9,21 @@ version = "0.3.0"
 repositories { mavenCentral() }
 
 dependencies {
-    implementation("org.postgresql:postgresql:42.7.7")
-    implementation("com.zaxxer:HikariCP:5.1.0")
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.18.2")
-    implementation("ch.qos.logback:logback-classic:1.5.16")
-    implementation("org.bitbucket.b_c:jose4j:0.9.6")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
-    implementation("com.rabbitmq:amqp-client:5.22.0")
+    implementation("org.postgresql:postgresql:42.7.15")
+    implementation("com.zaxxer:HikariCP:7.1.0")
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
+    implementation("ch.qos.logback:logback-classic:1.6.8")
+    implementation("org.bitbucket.b_c:jose4j:0.9.7")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    implementation("com.rabbitmq:amqp-client:5.38.0")
 
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testImplementation(platform("org.junit:junit-bom:6.1.3"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
+// Same JDK locally and in Docker.
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 application { mainClass = "com.hilthongames.backend.Main" }
 
 tasks.withType<JavaCompile> {
