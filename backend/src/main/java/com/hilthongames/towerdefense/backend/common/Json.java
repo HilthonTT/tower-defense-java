@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.module.SimpleModule;
 import java.io.IOException;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -27,7 +28,17 @@ public final class Json {
             .addDeserializer(Instant.class, new JsonDeserializer<>() {
                 @Override
                 public Instant deserialize(JsonParser in, DeserializationContext c) throws IOException {
-                    return Instant.parse(in.getValueAsString());
+                    // Anything but an ISO-8601 string is the caller's mistake, so it must end up as a 400.
+                    String text = in.getValueAsString();
+                    if (text == null) {
+                        return (Instant) c.handleUnexpectedToken(Instant.class, in);
+                    }
+                    try {
+                        return Instant.parse(text);
+                    } catch (DateTimeException e) {
+                        return (Instant) c.handleWeirdStringValue(Instant.class, text,
+                                "expected a time such as 2026-01-31T12:00:00Z");
+                    }
                 }
             });
 

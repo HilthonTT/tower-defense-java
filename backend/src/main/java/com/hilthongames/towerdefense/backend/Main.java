@@ -12,6 +12,7 @@ import java.net.InetSocketAddress;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
@@ -23,13 +24,14 @@ public final class Main {
     private static final ObjectMapper json = new ObjectMapper();
 
     private final HttpServer server;
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final DataSource database;
 
     /** @param database null when no database is configured; /ready then reports ready. */
     public Main(int port, DataSource database) throws IOException {
         this.database = database;
         server = HttpServer.create(new InetSocketAddress(port), 0);
-        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.setExecutor(executor);
         server.createContext("/", this::handle);
     }
 
@@ -53,6 +55,7 @@ public final class Main {
 
     public void stop() {
         server.stop(2);
+        executor.close();
     }
 
     public int port() {

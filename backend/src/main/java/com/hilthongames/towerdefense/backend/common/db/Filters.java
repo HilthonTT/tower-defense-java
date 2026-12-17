@@ -18,8 +18,9 @@ public final class Filters {
         return this;
     }
 
+    /** Starts with a space, so it can follow the table name directly. */
     public String where() {
-        return conditions.isEmpty() ? "" : "WHERE " + String.join(" AND ", conditions);
+        return conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
     }
 
     public Object[] values(final Object... following) {

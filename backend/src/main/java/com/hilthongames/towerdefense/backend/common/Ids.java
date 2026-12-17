@@ -3,7 +3,8 @@ package com.hilthongames.towerdefense.backend.common;
 import java.security.SecureRandom;
 import java.util.UUID;
 
-public class Ids {
+/** Time-ordered ids (UUID version 7), so new rows land at the end of an index. */
+public final class Ids {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private Ids() {

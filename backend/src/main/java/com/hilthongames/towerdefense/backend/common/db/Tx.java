@@ -11,12 +11,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * One open transaction. Passing it as a parameter makes it visible which code
  * runs inside it.
  */
 public final class Tx {
+    private static final Logger LOG = LoggerFactory.getLogger(Tx.class);
+
     @FunctionalInterface
     public interface Mapper<T> {
         T map(final ResultSet rs) throws SQLException;
@@ -60,8 +64,18 @@ public final class Tx {
         afterCommit.add(action);
     }
 
+    /**
+     * The transaction is already committed here, so a failing action must not make
+     * the caller believe it was not, nor stop the actions after it.
+     */
     void runAfterCommit() {
-        afterCommit.forEach(Runnable::run);
+        for (Runnable action : afterCommit) {
+            try {
+                action.run();
+            } catch (RuntimeException e) {
+                LOG.warn("An action after a commit failed; the commit stands.", e);
+            }
+        }
     }
 
     public static Instant instant(ResultSet rs, String column) throws SQLException {
