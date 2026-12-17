@@ -24,7 +24,7 @@ public final class Filters {
 
     public Object[] values(final Object... following) {
         List<Object> all = new ArrayList<>(values);
-        all.addLast(Arrays.asList(following));
+        all.addAll(Arrays.asList(following));
         return all.toArray();
     }
 

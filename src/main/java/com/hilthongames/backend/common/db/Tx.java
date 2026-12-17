@@ -86,6 +86,7 @@ public final class Tx {
                 } else if (value instanceof UUID[] ids) {
                     value = connection.createArrayOf("uuid", ids);
                 }
+                statement.setObject(i + 1, value);
             }
             return statement;
         } catch (SQLException e) {
