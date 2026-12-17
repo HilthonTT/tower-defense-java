@@ -5,8 +5,10 @@ WORKDIR /src
 COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle ./gradle
 RUN sh ./gradlew --no-daemon --version
+COPY rules ./rules
 COPY backend/build.gradle.kts ./backend/
 COPY backend/src/main ./backend/src/main
+COPY client/build.gradle.kts ./client/
 RUN sh ./gradlew --no-daemon :backend:installDist
 
 FROM eclipse-temurin:21-jre-alpine

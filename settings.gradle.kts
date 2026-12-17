@@ -4,4 +4,4 @@ plugins {
 }
 
 rootProject.name = "tower-defense"
-include("rules", "backend")
+include("rules", "backend", "client")
