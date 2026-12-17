@@ -1,11 +1,14 @@
 package com.hilthongames.towerdefense.backend.common.web;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.hilthongames.towerdefense.backend.common.ApiError;
 import com.hilthongames.towerdefense.backend.common.Json;
+import com.hilthongames.towerdefense.backend.common.Page;
 import com.hilthongames.towerdefense.backend.common.Result;
+import com.hilthongames.towerdefense.backend.common.Validation;
 import com.hilthongames.towerdefense.backend.common.auth.Caller;
 
 /**
@@ -42,6 +45,23 @@ public record Request(
             // Falls through to the failure below.
         }
         return Result.fail(ApiError.notFound(name));
+    }
+
+    /** The {@code ?search=} text, or an empty Optional when there is none. */
+    public Result<Optional<String>> search() {
+        String text = query.get("search");
+        if (text == null || text.isBlank()) {
+            return Result.ok(Optional.empty());
+        }
+        Validation check = new Validation();
+        String cleaned = check.text("search", text, 100);
+        return check.then(() -> Result.ok(Optional.of(cleaned)));
+    }
+
+    /** {@code ?page=} (from 1) and {@code ?pageSize=} (1 to 100, 20 by default). */
+    public Result<Page.Paging> paging() {
+        return queryInt("page", 1, 1, 10_000).flatMap(page -> queryInt("pageSize", 20, 1, 100)
+                .map(pageSize -> new Page.Paging(page, pageSize)));
     }
 
     public Result<Integer> queryInt(final String name, final int fallback, final int min, final int max) {
