@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Remembers values for a short time in this process. */
 public final class TtlCache<K, V> {
@@ -13,6 +14,7 @@ public final class TtlCache<K, V> {
     private static final int SWEEP_ABOVE = 10_000;
 
     private final Map<K, Entry<V>> entries = new ConcurrentHashMap<>();
+    private final AtomicLong lastSweep = new AtomicLong(System.nanoTime());
     private final long ttl;
 
     public TtlCache(final Duration ttl) {
@@ -31,7 +33,9 @@ public final class TtlCache<K, V> {
 
     public void put(final K key, final V value) {
         final long now = System.nanoTime();
-        if (entries.size() > SWEEP_ABOVE) {
+        // At most one sweep per time-to-live, so a full cache does not make every put scan the whole map.
+        long swept = lastSweep.get();
+        if (entries.size() > SWEEP_ABOVE && now - swept >= ttl && lastSweep.compareAndSet(swept, now)) {
             entries.values().removeIf(entry -> now - entry.expiresAt() >= 0);
         }
         entries.put(key, new Entry<>(value, now + ttl));
