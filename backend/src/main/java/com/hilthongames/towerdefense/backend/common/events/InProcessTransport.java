@@ -14,7 +14,7 @@ import com.hilthongames.towerdefense.backend.common.telemetry.Tracing;
  */
 final class InProcessTransport implements Transport {
     private final Db db;
-    private Map<String, List<Subscription<?>>> byType = Map.of();
+    private volatile Map<String, List<Subscription<?>>> byType = Map.of();
 
     InProcessTransport(Db db) {
         this.db = db;
@@ -33,17 +33,21 @@ final class InProcessTransport implements Transport {
     @Override
     public void send(Message message) {
         List<String> errors = new ArrayList<>();
+        List<RuntimeException> causes = new ArrayList<>();
 
         for (Subscription<?> subscription : byType.getOrDefault(message.type(), List.of())) {
             try {
                 subscription.deliver(db, message, Tracing.current());
             } catch (RuntimeException e) {
                 errors.add(subscription.name + ": " + e);
+                causes.add(e);
             }
         }
 
         if (!errors.isEmpty()) {
-            throw new IllegalStateException(String.join("; ", errors));
+            IllegalStateException failure = new IllegalStateException(String.join("; ", errors));
+            causes.forEach(failure::addSuppressed);
+            throw failure;
         }
     }
 

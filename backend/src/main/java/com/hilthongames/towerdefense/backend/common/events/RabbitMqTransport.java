@@ -7,18 +7,17 @@ import com.rabbitmq.client.BuiltinExchangeType;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
-import com.rabbitmq.client.Delivery;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,28 +36,31 @@ final class RabbitMqTransport implements Transport {
     private static final int MAX_ATTEMPTS = 5;
     private static final int RECONNECT_MILLIS = 2_000;
     private static final int CONFIRM_MILLIS = 10_000;
+    private static final Duration STOP_WAIT = Duration.ofSeconds(5);
 
-    private final Db db;
+    /** A channel that consumes one subscription's queue. */
+    private record Consumer(Channel channel, String tag) {
+    }
+
     private final String url;
     private final String exchange;
-    private final int attempts;
-    private final Duration firstRetry;
+    private final RabbitMqReceiver receiver;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     /**
      * A channel may serve one publisher at a time, so each takes one and puts it
      * back.
      */
     private final ConcurrentLinkedQueue<Channel> publishChannels = new ConcurrentLinkedQueue<>();
+    private final List<Consumer> consumers = new CopyOnWriteArrayList<>();
     private volatile List<Subscription<?>> subscriptions = List.of();
     private volatile Connection connection;
     private volatile boolean closed;
 
     RabbitMqTransport(Db db, String url, String exchange, EventBus.Options options) {
-        this.db = db;
         this.url = url;
         this.exchange = exchange;
-        this.attempts = Math.min(MAX_ATTEMPTS, options.maxAttempts());
-        this.firstRetry = options.firstRetry();
+        this.receiver = new RabbitMqReceiver(db, Math.min(MAX_ATTEMPTS, options.maxAttempts()),
+                options.firstRetry(), () -> closed);
     }
 
     @Override
@@ -81,7 +83,6 @@ final class RabbitMqTransport implements Transport {
                     return;
                 } catch (Exception e) {
                     LOG.warn("RabbitMQ cannot be reached; trying again in 2 seconds: {}", e.toString());
-                    disconnect();
                     try {
                         Thread.sleep(RECONNECT_MILLIS);
                     } catch (InterruptedException interrupted) {
@@ -104,28 +105,38 @@ final class RabbitMqTransport implements Transport {
         factory.setSharedExecutor(executor);
         Connection opened = factory.newConnection("game-backend");
         try {
-            Channel setup = opened.createChannel();
-            setup.exchangeDeclare(exchange, BuiltinExchangeType.TOPIC, true);
-            for (Subscription<?> subscription : subscriptions) {
-                setup.queueDeclare(subscription.name, true, false, false, null);
-                setup.queueBind(subscription.name, exchange, subscription.typeName());
+            try (Channel setup = opened.createChannel()) {
+                setup.exchangeDeclare(exchange, BuiltinExchangeType.TOPIC, true);
+                for (Subscription<?> subscription : subscriptions) {
+                    setup.queueDeclare(subscription.name, true, false, false, null);
+                    setup.queueBind(subscription.name, exchange, subscription.typeName());
+                }
             }
-            setup.close();
             for (Subscription<?> subscription : subscriptions) {
                 Channel channel = opened.createChannel();
                 channel.basicQos(CONCURRENCY);
-                channel.basicConsume(subscription.name, false,
-                        (tag, delivery) -> executor.execute(() -> receive(channel, subscription, delivery)),
-                        tag -> {
+                String tag = channel.basicConsume(subscription.name, false,
+                        (consumerTag, delivery) -> dispatch(() -> receiver.receive(channel, subscription, delivery)),
+                        consumerTag -> {
                         });
+                consumers.add(new Consumer(channel, tag));
             }
         } catch (Exception e) {
+            consumers.clear();
             opened.abort();
             throw e;
         }
         connection = opened;
         if (closed) {
             disconnect();
+        }
+    }
+
+    private void dispatch(Runnable task) {
+        try {
+            executor.execute(task);
+        } catch (RejectedExecutionException e) {
+            // Shutting down; the unacknowledged delivery goes back to its queue.
         }
     }
 
@@ -137,17 +148,16 @@ final class RabbitMqTransport implements Transport {
         }
         Map<String, Object> headers = new HashMap<>();
         headers.put("occurredAt", message.occurredAt().toString());
-        headers.put("traceparent", Tracing.current());
+        String traceParent = Tracing.current();
+        if (traceParent != null) {
+            headers.put("traceparent", traceParent);
+        }
         AMQP.BasicProperties properties = new AMQP.BasicProperties.Builder()
                 .deliveryMode(2).contentType("application/json")
                 .messageId(message.id().toString()).type(message.type()).headers(headers).build();
         Channel channel = null;
         try {
-            channel = publishChannels.poll();
-            if (channel == null) {
-                channel = current.createChannel();
-                channel.confirmSelect();
-            }
+            channel = publishChannel(current);
             channel.basicPublish(exchange, message.type(), properties,
                     message.payload().getBytes(StandardCharsets.UTF_8));
             channel.waitForConfirmsOrDie(CONFIRM_MILLIS);
@@ -162,74 +172,28 @@ final class RabbitMqTransport implements Transport {
         }
     }
 
+    /** A pooled channel of the current connection, or a new one. */
+    private Channel publishChannel(Connection current) throws IOException {
+        for (Channel pooled; (pooled = publishChannels.poll()) != null;) {
+            if (pooled.isOpen() && pooled.getConnection() == current) {
+                return pooled;
+            }
+            abort(pooled); // Left over from a connection that is gone.
+        }
+        Channel channel = current.createChannel();
+        if (channel == null) {
+            throw new IOException("RabbitMQ has no channel left on this connection");
+        }
+        channel.confirmSelect();
+        return channel;
+    }
+
     private static void abort(Channel channel) {
         if (channel != null) {
             try {
                 channel.abort();
             } catch (IOException | RuntimeException e) {
                 // It is unusable either way.
-            }
-        }
-    }
-
-    private void receive(Channel channel, Subscription<?> subscription, Delivery delivery) {
-        long tag = delivery.getEnvelope().getDeliveryTag();
-        try {
-            boolean settled;
-            try {
-                settled = handle(subscription, delivery);
-            } catch (RuntimeException e) {
-                LOG.warn("{} could not settle a delivery; RabbitMQ will offer it again: {}",
-                        subscription.name, e.toString());
-                Thread.sleep(RECONNECT_MILLIS);
-                settled = false;
-            }
-            if (settled) {
-                channel.basicAck(tag, false);
-            } else {
-                channel.basicNack(tag, false, true);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (IOException | RuntimeException e) {
-            // The connection is gone. RabbitMQ delivers the event again and the inbox skips
-            // it if it was handled.
-            LOG.info("{} lost its connection while handling an event", subscription.name);
-        }
-    }
-
-    /** True when the event was handled or stored as a dead letter. */
-    private boolean handle(Subscription<?> subscription, Delivery delivery) throws InterruptedException {
-        AMQP.BasicProperties properties = delivery.getProperties();
-        Message message;
-        String traceParent;
-        try {
-            Map<String, Object> headers = properties.getHeaders();
-            message = new Message(UUID.fromString(properties.getMessageId()), properties.getType(),
-                    new String(delivery.getBody(), StandardCharsets.UTF_8),
-                    Instant.parse(headers.get("occurredAt").toString()));
-            traceParent = headers.get("traceparent") == null ? null : headers.get("traceparent").toString();
-        } catch (RuntimeException e) {
-            LOG.error("{} dropped a message that this backend did not write: {}", subscription.name, e.toString());
-            return true;
-        }
-        for (int attempt = 1;; attempt++) {
-            try {
-                subscription.deliver(db, message, traceParent);
-                return true;
-            } catch (RuntimeException e) {
-                if (closed) {
-                    return false;
-                }
-                if (attempt >= attempts) {
-                    DeadLetters.store(db, subscription, message, attempt, e.toString());
-                    LOG.error("{} gave up on {} {} after {} attempts", subscription.name, message.type(), message.id(),
-                            attempt, e);
-                    return true;
-                }
-                LOG.warn("{} failed attempt {} for {} {}: {}", subscription.name, attempt, message.type(),
-                        message.id(), e.toString());
-                Thread.sleep(firstRetry.multipliedBy(1L << (attempt - 1)));
             }
         }
     }
@@ -251,8 +215,18 @@ final class RabbitMqTransport implements Transport {
     @Override
     public void close() {
         closed = true;
-        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-        while (subscriptions.stream().anyMatch(s -> s.running.get() > 0) && System.nanoTime() < deadline) {
+        // No new deliveries; those already received are settled or handed back.
+        for (Consumer consumer : consumers) {
+            try {
+                synchronized (consumer.channel()) {
+                    consumer.channel().basicCancel(consumer.tag());
+                }
+            } catch (IOException | RuntimeException e) {
+                // The connection is gone, and with it the consumer.
+            }
+        }
+        long deadline = System.nanoTime() + STOP_WAIT.toNanos();
+        while (receiver.inFlight() > 0 && System.nanoTime() < deadline) {
             try {
                 Thread.sleep(20);
             } catch (InterruptedException e) {
@@ -267,7 +241,11 @@ final class RabbitMqTransport implements Transport {
     private void disconnect() {
         Connection current = connection;
         connection = null;
-        publishChannels.clear();
+        consumers.clear();
+        Channel channel;
+        while ((channel = publishChannels.poll()) != null) {
+            abort(channel);
+        }
         if (current != null) {
             current.abort(2_000);
         }

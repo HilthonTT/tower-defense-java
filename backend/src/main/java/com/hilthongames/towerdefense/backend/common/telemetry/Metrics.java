@@ -76,7 +76,7 @@ public final class Metrics {
 
     private Map<String, Object> point(Series series, String now) {
         Map<String, Object> point = new LinkedHashMap<>();
-        point.put("attributes", TelemetryExporter.attributes(series.attributes()));
+        point.put("attributes", Otlp.attributes(series.attributes()));
         point.put("startTimeUnixNano", Long.toString(start));
         point.put("timeUnixNano", now);
 

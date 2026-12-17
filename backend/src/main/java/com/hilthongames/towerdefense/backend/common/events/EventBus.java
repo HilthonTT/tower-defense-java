@@ -2,12 +2,9 @@ package com.hilthongames.towerdefense.backend.common.events;
 
 import com.hilthongames.towerdefense.backend.common.ApiError;
 import com.hilthongames.towerdefense.backend.common.Entity;
-import com.hilthongames.towerdefense.backend.common.Ids;
-import com.hilthongames.towerdefense.backend.common.Json;
 import com.hilthongames.towerdefense.backend.common.Result;
 import com.hilthongames.towerdefense.backend.common.db.Db;
 import com.hilthongames.towerdefense.backend.common.db.Tx;
-import com.hilthongames.towerdefense.backend.common.telemetry.Metrics;
 import com.hilthongames.towerdefense.backend.common.telemetry.Tracing;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -18,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
@@ -75,21 +73,22 @@ public final class EventBus implements AutoCloseable {
     public record Status(String transport, long undelivered, List<SubscriptionStatus> subscriptions) {
     }
 
-    private record Row(Message message, String traceParent, int attempts) {
-    }
-
     private static final Logger LOG = LoggerFactory.getLogger(EventBus.class);
-    private static final int BATCH = 20;
     private static final int RETRY_LIMIT_DAYS = 25; // must stay below the inbox retention
     private static final int INBOX_RETENTION_DAYS = 30;
+    private static final int SENT_RETENTION_DAYS = 7;
+    private static final Duration STOP_WAIT = Duration.ofSeconds(5);
 
     private final Db db;
     private final Clock clock;
     private final Options options;
     private final Transport transport;
+    private final Outbox outbox;
+    private final OutboxRelay relay;
     private final Map<String, Semaphore> wakeups = new ConcurrentHashMap<>();
-    private final List<Subscription<?>> subscriptions = new ArrayList<>();
+    private final List<Subscription<?>> subscriptions = new CopyOnWriteArrayList<>();
     private final List<Thread> workers = new ArrayList<>();
+    private boolean started;
     private volatile boolean running;
 
     private EventBus(Db db, Clock clock, Options options, Transport transport) {
@@ -97,6 +96,8 @@ public final class EventBus implements AutoCloseable {
         this.clock = clock;
         this.options = options;
         this.transport = transport;
+        this.outbox = new Outbox(db);
+        this.relay = new OutboxRelay(outbox, transport, options);
     }
 
     public static EventBus inProcess(Db db, Clock clock, Options options) {
@@ -107,12 +108,16 @@ public final class EventBus implements AutoCloseable {
         return new EventBus(db, clock, options, new RabbitMqTransport(db, url, exchange, options));
     }
 
-    public void addModule(String schema) {
-        wakeups.put(schema, new Semaphore(0));
+    public synchronized void addModule(String schema) {
+        if (started) {
+            throw new IllegalStateException("Add modules before the event bus starts.");
+        }
+        wakeups.putIfAbsent(schema, new Semaphore(0));
     }
 
-    public <E extends Event> void subscribe(String module, String name, Class<E> type, Handler<E> handler) {
-        if (running) {
+    public synchronized <E extends Event> void subscribe(String module, String name, Class<E> type,
+            Handler<E> handler) {
+        if (started) {
             throw new IllegalStateException("Subscribe before the event bus starts.");
         }
         if (subscriptions.stream().anyMatch(s -> s.name.equals(name))) {
@@ -126,11 +131,9 @@ public final class EventBus implements AutoCloseable {
      * commit.
      */
     public void publish(Tx tx, String module, Event event) throws SQLException {
-        tx.update(
-                "INSERT INTO " + module
-                        + ".outbox (id, type, payload, occurred_at, trace_parent) VALUES (?, ?, ?::jsonb, ?, ?)",
-                Ids.next(), event.getClass().getSimpleName(), Json.write(event), clock.instant(), Tracing.current());
-        tx.afterCommit(() -> wakeups.get(module).release());
+        Semaphore wakeup = wakeup(module);
+        Outbox.insert(tx, module, event, clock.instant());
+        tx.afterCommit(wakeup::release);
     }
 
     /** Publishes what the entity's changes caused. */
@@ -141,6 +144,10 @@ public final class EventBus implements AutoCloseable {
     }
 
     public synchronized void start() {
+        if (started) {
+            throw new IllegalStateException("The event bus has already started.");
+        }
+        started = true;
         running = true;
         transport.start(List.copyOf(subscriptions));
         for (String module : wakeups.keySet()) {
@@ -151,18 +158,21 @@ public final class EventBus implements AutoCloseable {
     }
 
     private void work(String module) {
+        Semaphore wakeup = wakeups.get(module);
         while (running) {
             try {
-                while (running && deliverBatch(module) == BATCH) {
-                    // Keep going while there is a backlog.
-                }
+                OutboxRelay.Batch batch;
+                do {
+                    batch = relay.deliver(module);
+                    // Keep going while there is a backlog, unless the transport is down.
+                } while (running && batch.claimed() == OutboxRelay.BATCH && !batch.transportDown());
             } catch (RuntimeException e) {
                 LOG.warn("Event worker for {} failed; it will try again.", module, e);
             }
             try {
                 // The time-out picks up retries and events left behind by another instance.
-                wakeups.get(module).tryAcquire(1, TimeUnit.SECONDS);
-                wakeups.get(module).drainPermits();
+                wakeup.tryAcquire(1, TimeUnit.SECONDS);
+                wakeup.drainPermits();
             } catch (InterruptedException e) {
                 return;
             }
@@ -171,65 +181,14 @@ public final class EventBus implements AutoCloseable {
 
     /** Claims and delivers one batch; returns its size. */
     public int deliverBatch(String module) {
-        List<Row> rows = db.tx(tx -> tx.list("UPDATE " + module + ".outbox SET attempts = attempts + 1,"
-                + " available_at = now() + make_interval(secs => ?) WHERE id IN (SELECT id FROM " + module
-                + ".outbox WHERE processed_at IS NULL AND attempts < ? AND available_at <= now()"
-                + " ORDER BY available_at, id LIMIT ? FOR UPDATE SKIP LOCKED)"
-                + " RETURNING id, type, payload, occurred_at, trace_parent, attempts",
-                rs -> new Row(new Message(Tx.uuid(rs, "id"), rs.getString("type"), rs.getString("payload"),
-                        Tx.instant(rs, "occurred_at")), rs.getString("trace_parent"), rs.getInt("attempts")),
-                (double) options.lease().toSeconds(), options.maxAttempts(), BATCH));
-        boolean outageLogged = false;
-        for (Row row : rows) {
-            Message message = row.message();
-            try (Tracing.Span span = Tracing.start(
-                    "send " + message.type(), Tracing.Kind.PRODUCER, row.traceParent())) {
-                try {
-                    transport.send(message);
-                    db.tx(tx -> tx.update("UPDATE " + module
-                            + ".outbox SET processed_at = now(), last_error = NULL WHERE id = ?", message.id()));
-                    Metrics.global().count("events.sent", Map.of("event", message.type()));
-                } catch (Transport.Unavailable e) {
-                    span.failed(e.getMessage());
-                    if (!outageLogged) {
-                        LOG.warn("Cannot send events from {} yet; they stay in the outbox: {}", module, e.getMessage());
-                        outageLogged = true;
-                    }
-                    db.tx(tx -> tx.update("UPDATE " + module + ".outbox SET attempts = attempts - 1, last_error = ?,"
-                            + " available_at = now() + interval '2 seconds' WHERE id = ?",
-                            e.getMessage(), message.id()));
-                } catch (RuntimeException e) {
-                    span.failed(e.getMessage());
-                    fail(module, row, e.getMessage());
-                }
-            }
-        }
-        return rows.size();
-    }
-
-    private void fail(String module, Row row, String error) {
-        Message message = row.message();
-        boolean parked = row.attempts() >= options.maxAttempts();
-        // 1x, 2x, 4x ... the first delay, at most 5 minutes.
-        double delay = parked ? 0
-                : Math.min(300,
-                        options.firstRetry().toMillis() / 1000.0 * (1L << Math.min(20, row.attempts() - 1)));
-        db.tx(tx -> tx.update("UPDATE " + module + ".outbox SET last_error = ?,"
-                + " available_at = now() + make_interval(secs => ?) WHERE id = ?", error, delay, message.id()));
-        if (parked) {
-            LOG.error("Event {} {} from {} is parked after {} attempts: {}",
-                    message.type(), message.id(), module, row.attempts(), error);
-        } else {
-            LOG.warn("Event {} {} from {} failed attempt {}: {}",
-                    message.type(), message.id(), module, row.attempts(), error);
-        }
+        wakeup(module);
+        return relay.deliver(module).claimed();
     }
 
     public Status status() {
         long undelivered = 0;
         for (String module : wakeups.keySet()) {
-            undelivered += db.tx(tx -> tx.one("SELECT count(*) FROM " + module + ".outbox WHERE processed_at IS NULL",
-                    rs -> rs.getLong(1))).orElseThrow();
+            undelivered += outbox.undelivered(module);
         }
         return new Status(transport.name(), undelivered, subscriptions.stream()
                 .map(s -> new SubscriptionStatus(s.typeName(), s.name, s.handled.sum(), s.failed.sum(),
@@ -240,12 +199,7 @@ public final class EventBus implements AutoCloseable {
     public List<ParkedEvent> parked() {
         List<ParkedEvent> all = new ArrayList<>();
         for (String module : wakeups.keySet()) {
-            all.addAll(db.tx(tx -> tx.list("SELECT id, type, occurred_at, attempts, last_error FROM " + module
-                    + ".outbox WHERE processed_at IS NULL AND attempts >= ? AND available_at <= now()"
-                    + " ORDER BY occurred_at LIMIT 100",
-                    rs -> new ParkedEvent(module, Tx.uuid(rs, "id"), rs.getString("type"), null,
-                            Tx.instant(rs, "occurred_at"), rs.getInt("attempts"), rs.getString("last_error")),
-                    options.maxAttempts())));
+            all.addAll(outbox.parked(module, options.maxAttempts()));
             all.addAll(DeadLetters.list(db, module));
         }
         return all;
@@ -259,13 +213,14 @@ public final class EventBus implements AutoCloseable {
      */
     public Result<UUID> retry(String module, UUID id) {
         ApiError notFound = ApiError.notFound("A parked event that can still be retried");
-        if (!wakeups.containsKey(module)) {
+        Semaphore wakeup = wakeups.get(module);
+        if (wakeup == null) {
             return Result.fail(notFound);
         }
-        int updated = db.tx(tx -> tx.update("UPDATE " + module + ".outbox SET attempts = 0, available_at = now()"
-                + " WHERE id = ? AND processed_at IS NULL AND attempts >= ? AND available_at <= now()"
-                + " AND occurred_at > now() - make_interval(days => ?)", id, options.maxAttempts(), RETRY_LIMIT_DAYS));
-        wakeups.get(module).release();
+        boolean rearmed = outbox.rearm(module, id, options.maxAttempts(), RETRY_LIMIT_DAYS);
+        if (rearmed) {
+            wakeup.release();
+        }
         List<DeadLetters.Stored> dead = DeadLetters.find(db, module, id, RETRY_LIMIT_DAYS);
         for (DeadLetters.Stored letter : dead) {
             Subscription<?> subscription = subscriptions.stream().filter(s -> s.name.equals(letter.subscription()))
@@ -282,15 +237,13 @@ public final class EventBus implements AutoCloseable {
                         letter.subscription() + " still fails: " + e));
             }
         }
-        return updated == 1 || !dead.isEmpty() ? Result.ok(id) : Result.fail(notFound);
+        return rearmed || !dead.isEmpty() ? Result.ok(id) : Result.fail(notFound);
     }
 
     /** Removes delivered events after a week and inbox rows after a month. */
     public void purge() {
         for (String module : wakeups.keySet()) {
-            db.tx(tx -> tx.update("DELETE FROM " + module + ".outbox WHERE processed_at < now() - interval '7 days'"));
-            db.tx(tx -> tx.update("DELETE FROM " + module
-                    + ".inbox WHERE processed_at < now() - make_interval(days => ?)", INBOX_RETENTION_DAYS));
+            outbox.purge(module, SENT_RETENTION_DAYS, INBOX_RETENTION_DAYS);
         }
     }
 
@@ -298,19 +251,33 @@ public final class EventBus implements AutoCloseable {
     @Override
     public synchronized void close() {
         running = false;
-        wakeups.values().forEach(w -> w.release(options.workersPerModule()));
-        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-        for (Thread worker : workers) {
-            try {
+        try {
+            wakeups.values().forEach(w -> w.release(options.workersPerModule()));
+            long deadline = System.nanoTime() + STOP_WAIT.toNanos();
+            for (Thread worker : workers) {
                 if (!worker.join(Duration.ofNanos(Math.max(1, deadline - System.nanoTime())))) {
                     worker.interrupt();
                 }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
             }
+            for (Thread worker : workers) {
+                // An interrupted worker stops at its next blocking call.
+                worker.join(Duration.ofSeconds(1));
+            }
+        } catch (InterruptedException e) {
+            workers.forEach(Thread::interrupt);
+            Thread.currentThread().interrupt();
+        } finally {
+            workers.clear();
+            // The transport closes even when the workers did not stop in time.
+            transport.close();
         }
-        workers.clear();
-        transport.close();
+    }
+
+    private Semaphore wakeup(String module) {
+        Semaphore wakeup = wakeups.get(module);
+        if (wakeup == null) {
+            throw new IllegalArgumentException("Unknown module " + module + "; call addModule first.");
+        }
+        return wakeup;
     }
 }

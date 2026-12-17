@@ -17,8 +17,9 @@ final class DeadLetters {
     static void store(Db db, Subscription<?> subscription, Message message, int attempts, String error) {
         db.tx(tx -> tx.update("INSERT INTO " + subscription.module + ".dead_letters"
                 + " (event_id, subscription, type, payload, occurred_at, attempts, error)"
-                + " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (event_id, subscription)"
-                + " DO UPDATE SET attempts = excluded.attempts, error = excluded.error, failed_at = now()",
+                + " VALUES (?, ?, ?, ?::jsonb, ?, ?, ?) ON CONFLICT (event_id, subscription)"
+                + " DO UPDATE SET attempts = dead_letters.attempts + excluded.attempts, error = excluded.error,"
+                + " failed_at = now()",
                 message.id(), subscription.name, message.type(), message.payload(), message.occurredAt(), attempts,
                 error));
     }

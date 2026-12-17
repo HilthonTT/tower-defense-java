@@ -1,6 +1,5 @@
 package com.hilthongames.towerdefense.backend.common.telemetry;
 
-import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -12,10 +11,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -26,6 +26,8 @@ import org.slf4j.LoggerFactory;
 public final class TelemetryExporter implements AutoCloseable {
     private static final int QUEUE = 4096;
     private static final int BATCH = 256;
+    /** Long enough for the last flush: a few requests of at most 5 seconds each. */
+    private static final Duration STOP_WAIT = Duration.ofSeconds(15);
 
     private final String endpoint;
     private final Duration metricInterval;
@@ -34,37 +36,44 @@ public final class TelemetryExporter implements AutoCloseable {
     private final LinkedBlockingQueue<Object> spans = new LinkedBlockingQueue<>(QUEUE);
     private final LinkedBlockingQueue<Object> logs = new LinkedBlockingQueue<>(QUEUE);
     private final LogAppender appender = new LogAppender();
+    private final CountDownLatch stop = new CountDownLatch(1);
     private final Logger rootLogger;
     private final Thread thread;
-    private volatile boolean running = true;
 
     public TelemetryExporter(String endpoint, String serviceName, Duration metricInterval) {
+        if (metricInterval.isNegative() || metricInterval.isZero()) {
+            throw new IllegalArgumentException("The metric interval must be positive: " + metricInterval);
+        }
         this.endpoint = endpoint.replaceAll("/+$", "");
+        URI.create(this.endpoint + "/v1/traces"); // A bad endpoint fails here, not on every export.
         this.metricInterval = metricInterval;
-        this.resource = Map.of("attributes", attributes(Map.of("service.name", serviceName)));
+        this.resource = Map.of("attributes", Otlp.attributes(Map.of("service.name", serviceName)));
         LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
         rootLogger = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
         appender.setContext(context);
         appender.start();
         rootLogger.addAppender(appender);
-        Tracing.exportTo(span -> spans.offer(json(span)));
+        Tracing.exportTo(span -> spans.offer(Otlp.span(span)));
         thread = Thread.ofVirtual().name("telemetry").start(this::run);
     }
 
     private void run() {
+        long pause = Math.min(1000, metricInterval.toMillis());
         long nextMetrics = System.nanoTime() + metricInterval.toNanos();
-        while (running) {
-            try {
-                Thread.sleep(Math.min(1000, metricInterval.toMillis()));
-            } catch (InterruptedException e) {
-                return;
+        try {
+            while (!stop.await(pause, TimeUnit.MILLISECONDS)) {
+                flush();
+                if (System.nanoTime() - nextMetrics >= 0) {
+                    sendMetrics();
+                    nextMetrics = System.nanoTime() + metricInterval.toNanos();
+                }
             }
-            flush();
-            if (System.nanoTime() - nextMetrics >= 0) {
-                sendMetrics();
-                nextMetrics = System.nanoTime() + metricInterval.toNanos();
-            }
+        } catch (InterruptedException e) {
+            return;
         }
+        // Stopped: send what is still queued.
+        flush();
+        sendMetrics();
     }
 
     private void flush() {
@@ -86,70 +95,27 @@ public final class TelemetryExporter implements AutoCloseable {
         post("/v1/metrics", "resourceMetrics", "scopeMetrics", "metrics", Metrics.global().collect());
     }
 
+    /** False when the collector did not take the items; they are dropped. */
     private boolean post(String path, String outer, String middle, String inner, List<?> items) {
         if (items.isEmpty()) {
             return true;
         }
-        Object body = Map.of(outer, List.of(Map.of("resource", resource,
-                middle, List.of(Map.of("scope", Map.of("name", "game-backend"), inner, items)))));
+        // Nothing here is logged: the log line would be queued for the same collector.
         try {
-            http.send(HttpRequest.newBuilder(URI.create(endpoint + path)).timeout(Duration.ofSeconds(3))
+            HttpResponse<Void> response = http.send(HttpRequest.newBuilder(URI.create(endpoint + path))
+                    .timeout(Duration.ofSeconds(3))
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(Json.write(body))).build(),
+                    .POST(HttpRequest.BodyPublishers.ofString(Json.write(Otlp.envelope(resource, outer, middle, inner,
+                            items))))
+                    .build(),
                     HttpResponse.BodyHandlers.discarding());
-            return true;
-        } catch (java.io.IOException e) {
-            return false; // Not logged: the log line would be queued for the same collector.
+            return response.statusCode() / 100 == 2;
+        } catch (java.io.IOException | RuntimeException e) {
+            return false;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
         }
-    }
-
-    static List<Object> attributes(Map<String, String> values) {
-        List<Object> all = new ArrayList<>();
-        values.forEach((key, value) -> all.add(Map.of("key", key, "value", Map.of("stringValue", value))));
-        return all;
-    }
-
-    private static Map<String, Object> json(Tracing.Finished span) {
-        Map<String, Object> json = new LinkedHashMap<>();
-        json.put("traceId", span.traceId());
-        json.put("spanId", span.spanId());
-        if (span.parentId() != null) {
-            json.put("parentSpanId", span.parentId());
-        }
-        json.put("name", span.name());
-        json.put("kind", span.kind().code);
-        json.put("startTimeUnixNano", Long.toString(span.start()));
-        json.put("endTimeUnixNano", Long.toString(span.end()));
-        json.put("attributes", attributes(span.attributes()));
-        json.put("status", span.error() == null ? Map.of("code", 1) : Map.of("code", 2, "message", span.error()));
-        return json;
-    }
-
-    private static Map<String, Object> json(ILoggingEvent event) {
-        Map<String, String> attributes = new LinkedHashMap<>();
-        attributes.put("logger", event.getLoggerName());
-        if (event.getThrowableProxy() != null) {
-            attributes.put("exception.type", event.getThrowableProxy().getClassName());
-            attributes.put("exception.message", String.valueOf(event.getThrowableProxy().getMessage()));
-        }
-        Level level = event.getLevel();
-        Map<String, Object> json = new LinkedHashMap<>();
-        json.put("timeUnixNano", Long.toString(event.getTimeStamp() * 1_000_000L));
-        json.put("severityNumber", level.isGreaterOrEqual(Level.ERROR) ? 17
-                : level.isGreaterOrEqual(Level.WARN) ? 13
-                        : level.isGreaterOrEqual(Level.INFO) ? 9 : 5);
-        json.put("severityText", level.toString());
-        json.put("body", Map.of("stringValue", event.getFormattedMessage()));
-        json.put("attributes", attributes(attributes));
-        String parent = Tracing.current();
-        if (parent != null) {
-            json.put("traceId", parent.substring(3, 35));
-            json.put("spanId", parent.substring(36, 52));
-        }
-        return json;
     }
 
     /** Sends what is still queued, then stops. */
@@ -158,16 +124,21 @@ public final class TelemetryExporter implements AutoCloseable {
         Tracing.exportTo(null);
         rootLogger.detachAppender(appender);
         appender.stop();
-        running = false;
-        thread.interrupt();
-        flush();
-        sendMetrics();
+        stop.countDown();
+        try {
+            if (!thread.join(STOP_WAIT)) {
+                thread.interrupt();
+            }
+        } catch (InterruptedException e) {
+            thread.interrupt();
+            Thread.currentThread().interrupt();
+        }
     }
 
     private final class LogAppender extends AppenderBase<ILoggingEvent> {
         @Override
         protected void append(ILoggingEvent event) {
-            logs.offer(json(event));
+            logs.offer(Otlp.log(event, Tracing.current()));
         }
     }
 }

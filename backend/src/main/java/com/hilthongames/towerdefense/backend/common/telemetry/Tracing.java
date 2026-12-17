@@ -120,8 +120,12 @@ public final class Tracing {
             }
             Consumer<Finished> target = exporter;
             if (target != null) {
-                target.accept(new Finished(traceId, spanId, parentId, name, kind, start,
-                        Math.max(start + 1, nowNanos()), error, attributes));
+                try {
+                    target.accept(new Finished(traceId, spanId, parentId, name, kind, start,
+                            Math.max(start + 1, nowNanos()), error, attributes));
+                } catch (RuntimeException e) {
+                    // Telemetry must never fail the work it describes.
+                }
             }
         }
     }
