@@ -3,4 +3,5 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
-rootProject.name = "game-backend"
+rootProject.name = "tower-defense"
+include("backend")
