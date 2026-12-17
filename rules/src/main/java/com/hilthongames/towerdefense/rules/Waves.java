@@ -57,8 +57,11 @@ public final class Waves {
     private Waves() {
     }
 
-    /** @param wave from 1 */
+    /** @param wave from 1 to {@link #COUNT} */
     public static List<Group> groups(GameMap map, int wave) {
+        if (wave < 1 || wave > COUNT) {
+            throw new IllegalArgumentException("No wave " + wave + "; there are " + COUNT);
+        }
         List<Group> groups = new ArrayList<>(ALL.get(wave - 1));
         if (map.speciality() != null && wave >= SPECIALITY_FROM && wave % SPECIALITY_EVERY == 0) {
             int count = Math.max(2, wave * SPECIALITY_HEALTH / map.speciality().health / 10);

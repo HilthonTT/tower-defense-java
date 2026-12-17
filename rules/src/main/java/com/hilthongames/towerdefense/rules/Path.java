@@ -6,8 +6,9 @@ import java.util.List;
 public final class Path {
     public record Point(int x, int y) {
         long distanceSquared(Point other) {
-            long dx = x - other.x;
-            long dy = y - other.y;
+            // Widen before subtracting, or far apart points overflow.
+            long dx = (long) x - other.x;
+            long dy = (long) y - other.y;
             return dx * dx + dy * dy;
         }
     }
@@ -16,14 +17,21 @@ public final class Path {
     private final int[] lengths;
     private final int length;
 
+    /** @throws IllegalArgumentException for fewer than two corners, or the same corner twice in a row */
     Path(List<Point> corners) {
-        this.corners = corners;
+        if (corners.size() < 2) {
+            throw new IllegalArgumentException("A path needs at least two corners");
+        }
+        this.corners = List.copyOf(corners);
         lengths = new int[corners.size() - 1];
         int total = 0;
 
         for (int i = 0; i < lengths.length; i++) {
             lengths[i] = distance(corners.get(i), corners.get(i + 1));
-            total += lengths[i];
+            if (lengths[i] == 0) {
+                throw new IllegalArgumentException("A path does not move at corner " + (i + 1));
+            }
+            total = Math.addExact(total, lengths[i]);
         }
 
         length = total;

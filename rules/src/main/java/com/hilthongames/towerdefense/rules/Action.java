@@ -1,5 +1,7 @@
 package com.hilthongames.towerdefense.rules;
 
+import java.util.Objects;
+
 /**
  * One thing the player did. A list of these replays a whole game.
  *
@@ -8,6 +10,11 @@ package com.hilthongames.towerdefense.rules;
  * @param tower what to build; only for BUILD
  */
 public record Action(int tick, Type type, int x, int y, TowerType tower) {
+    /** Actions come from players, so a missing type is refused here, not halfway through a replay. */
+    public Action {
+        Objects.requireNonNull(type, "type");
+    }
+
     public enum Type {
         BUILD, UPGRADE, SELL, CLEAR, NEXT_WAVE
     }

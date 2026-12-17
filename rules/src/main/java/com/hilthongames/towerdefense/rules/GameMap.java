@@ -1,12 +1,9 @@
 package com.hilthongames.towerdefense.rules;
 
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * The maps, 20 tiles wide and 13 high. Each has two drawings: the land (signs
@@ -213,9 +210,7 @@ public enum GameMap {
     private final EnemyType speciality;
     private final List<Road> roads;
     private final List<Road> airways;
-    private final Set<Tile> roadTiles = new HashSet<>();
-    private final Map<Tile, Land> land = new HashMap<>();
-    private final Map<Tile, Thing> things = new HashMap<>();
+    private final MapLayout layout;
 
     /**
      * @param toughness  enemy health in percent
@@ -232,41 +227,16 @@ public enum GameMap {
         this.speciality = speciality;
         this.roads = roads;
         this.airways = airways;
-        List<String> landRows = land.lines().toList();
-        List<String> thingRows = things.lines().toList();
-        for (int y = 0; y < landRows.size(); y++) {
-            for (int x = 0; x < landRows.get(y).length(); x++) {
-                Tile tile = new Tile(x, y);
-                this.land.put(tile, Land.of(landRows.get(y).charAt(x)));
-                if (thingRows.get(y).charAt(x) != '.') {
-                    this.things.put(tile, Thing.of(thingRows.get(y).charAt(x)));
-                }
-            }
+        try {
+            layout = new MapLayout(roads, airways, land, things);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Map " + id + ": " + e.getMessage(), e);
         }
-        for (Road road : roads) {
-            List<Path.Point> corners = road.path().corners();
-            for (int i = 1; i < corners.size(); i++) {
-                addRoad(corners.get(i - 1), corners.get(i));
-            }
-        }
-        this.things.forEach((tile, thing) -> {
-            if (thing == Thing.CAMP) {
-                roadTiles.remove(tile);
-            }
-        });
     }
 
     private static Road road(int fromWave, int[][] corners) {
-        return new Road(new Path(Arrays.stream(corners).map(c -> new Path.Point(c[0] * 1000, c[1] * 1000)).toList()),
+        return new Road(new Path(Arrays.stream(corners).map(c -> new Path.Point(c[0] * TILE, c[1] * TILE)).toList()),
                 fromWave);
-    }
-
-    private void addRoad(Path.Point a, Path.Point b) {
-        for (int x = Math.min(a.x(), b.x()) / 1000 - 1; x <= Math.max(a.x(), b.x()) / 1000; x++) {
-            for (int y = Math.min(a.y(), b.y()) / 1000 - 1; y <= Math.max(a.y(), b.y()) / 1000; y++) {
-                roadTiles.add(new Tile(x, y));
-            }
-        }
     }
 
     public static Optional<GameMap> byId(String id) {
@@ -327,7 +297,7 @@ public enum GameMap {
      * Also answers for tiles just outside the map, where a road enters or leaves.
      */
     public boolean isRoad(int x, int y) {
-        return roadTiles.contains(new Tile(x, y));
+        return layout.isRoad(new Tile(x, y));
     }
 
     /** Roads through sand are paved, and vehicles and soldiers are faster there. */
@@ -337,11 +307,12 @@ public enum GameMap {
 
     /** Outside the map, the land of the nearest tile. */
     public Land land(int x, int y) {
-        return land.get(new Tile(Math.clamp(x, 0, WIDTH - 1), Math.clamp(y, 0, HEIGHT - 1)));
+        return layout.land(x, y);
     }
 
+    /** What stands on the tiles at the start, row by row; it cannot be changed. */
     public Map<Tile, Thing> things() {
-        return new HashMap<>(things);
+        return layout.things();
     }
 
     /**
@@ -349,13 +320,13 @@ public enum GameMap {
      * {@link Thing#WORKSHOP}.
      */
     public Thing bonus(Tile tile) {
-        Thing thing = things.get(tile);
+        Thing thing = layout.thing(tile);
         return thing == Thing.TARGET || thing == Thing.WORKSHOP ? thing : null;
     }
 
     /** Whether a tower could stand here once obstacles are cleared. */
     boolean isGround(Tile tile) {
         return tile.x() >= 0 && tile.y() >= 0 && tile.x() < WIDTH && tile.y() < HEIGHT
-                && !isRoad(tile.x(), tile.y()) && things.get(tile) != Thing.CAMP;
+                && !isRoad(tile.x(), tile.y()) && layout.thing(tile) != Thing.CAMP;
     }
 }

@@ -1,11 +1,9 @@
 package com.hilthongames.towerdefense.rules;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Deque;
-import java.util.HashMap;
+import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,8 +34,6 @@ public class Game {
     private static final int SCORE_PER_GOLD = 10;
     private static final int SCORE_PER_WAVE = 100;
     private static final int SCORE_PER_LIFE = 250;
-    private static final int STUN_TICKS = 150;
-    private static final int STUN_RANGE = 3500;
 
     public enum State {
         PLAYING, WON, LOST
@@ -50,20 +46,17 @@ public class Game {
         NO_MORE_WAVES, GAME_OVER
     }
 
-    private record Arrival(int tick, EnemyType type, int wave, Path path) {
-    }
-
     private final GameMap map;
     private final Set<TowerType> unlocked;
     private final Map<GameMap.Tile, Tower> towers = new LinkedHashMap<>();
-    private final Map<GameMap.Tile, Thing> obstacles = new HashMap<>();
+    private final Map<GameMap.Tile, Thing> obstacles = new LinkedHashMap<>();
     private final List<Enemy> enemies = new ArrayList<>();
     private final List<Shot> shots = new ArrayList<>();
-    private final Deque<Arrival> arrivals = new ArrayDeque<>();
     private final List<Happening> happenings = new ArrayList<>();
+    private final Arrivals arrivals;
+    private final Combat combat = new Combat(towers.values(), enemies, shots, happenings);
     private State state = State.PLAYING;
     private int tick;
-    private int arrived;
     private int wave;
     private int wavesCleared;
     private int gold;
@@ -72,7 +65,10 @@ public class Game {
 
     public Game(GameMap map, Set<TowerType> unlocked) {
         this.map = map;
-        this.unlocked = Set.copyOf(unlocked);
+        // An EnumSet keeps the towers in a fixed order; Set.copyOf would shuffle them on every run.
+        this.unlocked = Collections.unmodifiableSet(
+                unlocked.isEmpty() ? EnumSet.noneOf(TowerType.class) : EnumSet.copyOf(unlocked));
+        arrivals = new Arrivals(map);
         gold = map.startGold();
         map.things().forEach((tile, thing) -> {
             if (thing.obstacle()) {
@@ -162,14 +158,7 @@ public class Game {
             score += EARLY_WAVE_SCORE;
         }
         wave++;
-        int at = tick + 1;
-        for (Waves.Group group : Waves.groups(map, wave)) {
-            List<Path> ways = map.ways(group.type(), wave);
-            for (int i = 0; i < group.count(); i++) {
-                arrivals.add(new Arrival(at, group.type(), wave, ways.get(i % ways.size())));
-                at += group.gap();
-            }
-        }
+        arrivals.schedule(wave, tick);
         return Answer.OK;
     }
 
@@ -180,15 +169,11 @@ public class Game {
             return;
         }
         tick++;
-        while (!arrivals.isEmpty() && arrivals.peek().tick() <= tick) {
-            Arrival arrival = arrivals.poll();
-            enemies.add(new Enemy(arrived++, arrival.type(), Waves.health(arrival.type(), arrival.wave(), map),
-                    arrival.path()));
-        }
+        arrivals.arrive(tick, enemies);
         moveEnemies();
-        enemies.forEach(this::fireBack);
-        towers.values().forEach(this::shoot);
-        landShots();
+        enemies.forEach(combat::fireBack);
+        towers.values().forEach(combat::shoot);
+        combat.landShots(this::reward);
         enemies.removeIf(enemy -> !enemy.alive());
         judge();
     }
@@ -205,74 +190,10 @@ public class Game {
         }
     }
 
-    /** A juggernaut knocks out the closest tower in its reach that still works. */
-    private void fireBack(Enemy enemy) {
-        if (!enemy.gunReady()) {
-            return;
-        }
-        Tower closest = null;
-        long distance = (long) STUN_RANGE * STUN_RANGE;
-        for (Tower tower : towers.values()) {
-            long d = tower.tile().centre().distanceSquared(enemy.position());
-            if (d <= distance && !tower.stunned()) {
-                closest = tower;
-                distance = d;
-            }
-        }
-        if (closest != null) {
-            closest.stun(STUN_TICKS);
-            enemy.gunFired();
-            happenings.add(new Happening.Stunned(closest, enemy.position()));
-        }
-    }
-
-    private void shoot(Tower tower) {
-        if (!tower.ready()) {
-            return;
-        }
-        Path.Point centre = tower.tile().centre();
-        long reach = (long) tower.stats().range() * tower.stats().range();
-        Enemy best = null;
-        for (Enemy enemy : enemies) {
-            if ((best == null || enemy.remaining() < best.remaining()) && canHit(tower.type(), enemy)
-                    && centre.distanceSquared(enemy.position()) <= reach) {
-                best = enemy;
-            }
-        }
-        if (best != null) {
-            tower.fireAt(best);
-            shots.add(new Shot(tower, best));
-            happenings.add(new Happening.Fired(tower, best));
-        }
-    }
-
-    private static boolean canHit(TowerType tower, Enemy enemy) {
-        return tower.hitsAir() || !enemy.type().flying();
-    }
-
-    private void landShots() {
-        for (Iterator<Shot> all = shots.iterator(); all.hasNext();) {
-            Shot shot = all.next();
-            if (!shot.landed()) {
-                continue;
-            }
-            all.remove();
-            Path.Point at = shot.to();
-            happenings.add(new Happening.Hit(shot.tower(), at));
-            long blast = (long) shot.level().splash() * shot.level().splash();
-            for (Enemy enemy : enemies) {
-                boolean struck = enemy == shot.target() || blast > 0 && canHit(shot.tower(), enemy)
-                        && at.distanceSquared(enemy.position()) <= blast;
-                if (struck && enemy.alive()) {
-                    enemy.hit(shot.level().damage());
-                    if (!enemy.alive()) {
-                        gold += enemy.type().gold;
-                        score += (long) enemy.type().gold * SCORE_PER_GOLD;
-                        happenings.add(new Happening.Killed(enemy.type(), enemy.position(), enemy.type().gold));
-                    }
-                }
-            }
-        }
+    private void reward(Enemy enemy) {
+        gold += enemy.type().gold;
+        score += (long) enemy.type().gold * SCORE_PER_GOLD;
+        happenings.add(new Happening.Killed(enemy.type(), enemy.position(), enemy.type().gold));
     }
 
     private void judge() {
