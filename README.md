@@ -1,6 +1,10 @@
-# game-backend
+# tower-defense
 
-Java 21 game backend: PostgreSQL, a plain JDK HTTP server and Jackson.
+Java 21 tower defense game, split into Gradle modules:
+
+- `rules`: the game rules, shared by the backend and the client.
+- `backend`: the game backend: PostgreSQL, a plain JDK HTTP server and Jackson.
+- `client`: the JavaFX game.
 
 ## Requirements
 
@@ -16,7 +20,7 @@ Java 21 game backend: PostgreSQL, a plain JDK HTTP server and Jackson.
 ## Run locally
 
 ```sh
-./gradlew run
+./gradlew :backend:run
 ```
 
 Without `DATABASE_URL` the server starts without a database. It listens on port 8080; set `PORT` to change it.
