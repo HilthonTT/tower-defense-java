@@ -4,6 +4,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedSet;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import com.hilthongames.towerdefense.backend.common.Result;
 import com.hilthongames.towerdefense.backend.common.auth.Permission;
@@ -76,8 +79,9 @@ public final class Router {
                 .min((a, b) -> Integer.compare(a.path().size(), b.path().size())).orElse(null);
     }
 
-    boolean knows(String path) {
-        return !all(path).isEmpty();
+    /** The methods a path supports, in alphabetical order; empty when there is no such path. */
+    SortedSet<String> methods(String path) {
+        return all(path).stream().map(m -> m.route().method()).collect(Collectors.toCollection(TreeSet::new));
     }
 
     private List<Match> all(String path) {

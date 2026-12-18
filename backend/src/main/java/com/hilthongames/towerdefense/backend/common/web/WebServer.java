@@ -111,9 +111,12 @@ public final class WebServer implements AutoCloseable {
 
     private Result<Response> dispatch(HttpExchange exchange, Router.Match match) throws IOException {
         if (match == null) {
-            return Result.fail(router.knows(exchange.getRequestURI().getPath())
-                    ? ApiError.of(405, "method_not_allowed", "This path does not support that method.")
-                    : ApiError.notFound("This path"));
+            Set<String> methods = router.methods(exchange.getRequestURI().getPath());
+            if (methods.isEmpty()) {
+                return Result.fail(ApiError.notFound("This path"));
+            }
+            exchange.getResponseHeaders().set("Allow", String.join(", ", methods));
+            return Result.fail(ApiError.of(405, "method_not_allowed", "This path does not support that method."));
         }
         // Checked before the body is read, so strangers cannot make the server read
         // large bodies.
