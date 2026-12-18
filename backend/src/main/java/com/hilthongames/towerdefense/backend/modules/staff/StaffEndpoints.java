@@ -80,7 +80,7 @@ final class StaffEndpoints {
             String subject = body.oidcSubject() == null ? null : check.text("oidcSubject", body.oidcSubject(), 255);
             check.required("role", body.role());
             if (sessions.usesPasswords()) {
-                StaffRules.checkPassword(check, "password", body.password());
+                StaffAccounts.PASSWORD.check(check, "password", body.password());
             } else {
                 check.that(body.password() == null, "password", "is not used with OpenID Connect.");
             }
@@ -103,7 +103,7 @@ final class StaffEndpoints {
         return sessions.requirePasswords().flatMap(signer -> request.pathId("account"))
                 .flatMap(id -> request.body(SetPassword.class).flatMap(body -> {
                     Validation check = new Validation();
-                    StaffRules.checkPassword(check, "password", body.password());
+                    StaffAccounts.PASSWORD.check(check, "password", body.password());
                     return check.then(() -> accounts.setPassword(id, body.password()));
                 })).map(done -> Response.noContent());
     }
@@ -116,7 +116,7 @@ final class StaffEndpoints {
             }
             Validation check = new Validation();
             check.required("currentPassword", body.currentPassword());
-            StaffRules.checkPassword(check, "newPassword", body.newPassword());
+            StaffAccounts.PASSWORD.check(check, "newPassword", body.newPassword());
             return check.then(() -> accounts.changeMyPassword(id, body.currentPassword(), body.newPassword()))
                     .map(done -> Response.noContent());
         });

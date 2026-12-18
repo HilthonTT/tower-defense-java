@@ -17,6 +17,9 @@ import org.bouncycastle.crypto.params.Argon2Parameters;
  * many sign-ins at once can take.
  */
 public final class PasswordHasher implements AutoCloseable {
+    /** Longer passwords never match, so hashing them cannot be used to waste time. */
+    public static final int MAX_LENGTH = 128;
+
     private static final String PREFIX = "$argon2id$v=19$m=19456,t=2,p=1$";
     private static final byte[] NO_SALT = new byte[16];
 
@@ -33,11 +36,13 @@ public final class PasswordHasher implements AutoCloseable {
 
     /**
      * Takes equally long when there is no hash, so the time does not reveal which
-     * accounts exist.
+     * accounts exist. A missing or overlong password never matches.
      */
     public boolean verify(final String password, final String hash) {
+        final boolean usable = password != null && password.length() <= MAX_LENGTH;
+        final String candidate = usable ? password : "";
         if (hash == null) {
-            derive(password, NO_SALT);
+            derive(candidate, NO_SALT);
             return false;
         }
         if (!hash.startsWith(PREFIX)) {
@@ -55,7 +60,7 @@ public final class PasswordHasher implements AutoCloseable {
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException("Malformed password hash", e);
         }
-        return MessageDigest.isEqual(expected, derive(password, salt));
+        return MessageDigest.isEqual(expected, derive(candidate, salt)) && usable;
     }
 
     private byte[] derive(final String password, final byte[] salt) {

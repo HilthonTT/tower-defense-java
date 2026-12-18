@@ -4,6 +4,7 @@ import com.hilthongames.towerdefense.backend.common.ApiError;
 import com.hilthongames.towerdefense.backend.common.Ids;
 import com.hilthongames.towerdefense.backend.common.Result;
 import com.hilthongames.towerdefense.backend.common.auth.PasswordHasher;
+import com.hilthongames.towerdefense.backend.common.auth.PasswordRule;
 import java.time.Clock;
 import java.util.Locale;
 import java.util.Optional;
@@ -11,6 +12,8 @@ import java.util.UUID;
 
 /** Sign-in and account changes. Callers validate the input first. */
 final class StaffAccounts {
+    static final PasswordRule PASSWORD = new PasswordRule(12);
+
     private final Clock clock;
     private final PasswordHasher hasher;
     private final StaffStore store;
@@ -31,7 +34,7 @@ final class StaffAccounts {
         Optional<StoredAccount> found = email == null || email.chars().anyMatch(Character::isISOControl)
                 ? Optional.empty()
                 : store.byEmail(email.strip().toLowerCase(Locale.ROOT));
-        boolean correct = hasher.verify(StaffRules.forVerify(password),
+        boolean correct = hasher.verify(password,
                 found.map(StoredAccount::passwordHash).orElse(null));
         return Result.of(found.filter(stored -> correct && stored.account().active()),
                 () -> ApiError.of(401, "wrong_login", "The email address or password is wrong."))
@@ -65,7 +68,7 @@ final class StaffAccounts {
     /** Also signs the person out everywhere. */
     Result<Account> changeMyPassword(UUID id, String currentPassword, String newPassword) {
         return Result.of(store.byId(id), StaffAccounts::notFound)
-                .flatMap(me -> hasher.verify(StaffRules.forVerify(currentPassword), me.passwordHash())
+                .flatMap(me -> hasher.verify(currentPassword, me.passwordHash())
                         ? Result.ok(me)
                         : Result.fail(ApiError.invalid("The current password is wrong.")))
                 .flatMap(me -> {

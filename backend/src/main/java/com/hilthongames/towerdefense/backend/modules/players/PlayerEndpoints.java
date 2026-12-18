@@ -39,7 +39,7 @@ final class PlayerEndpoints {
         return request.body(Credentials.class).flatMap(body -> {
             Validation check = new Validation();
             PlayerRules.checkUsername(check, "username", body.username());
-            PlayerRules.checkPassword(check, "password", body.password());
+            PlayerRules.PASSWORD.check(check, "password", body.password());
             return check.then(() -> accounts.register(body.username(), body.password()))
                     .map(Response::created);
         });
@@ -56,7 +56,7 @@ final class PlayerEndpoints {
         return request.body(ChangePassword.class).flatMap(body -> {
             Validation check = new Validation();
             check.required("currentPassword", body.currentPassword());
-            PlayerRules.checkPassword(check, "newPassword", body.newPassword());
+            PlayerRules.PASSWORD.check(check, "newPassword", body.newPassword());
             return check.then(() -> accounts.changePassword(request.playerId(), body.currentPassword(),
                     body.newPassword())).map(Response::ok);
         });

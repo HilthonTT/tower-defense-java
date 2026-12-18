@@ -52,7 +52,7 @@ final class PlayerAccounts {
     Result<Session> login(String username, String password) {
         Optional<PlayerAccount> found = PlayerRules.isUsername(username) ? store.byUsername(username)
                 : Optional.empty();
-        boolean correct = hasher.verify(PlayerRules.forVerify(password),
+        boolean correct = hasher.verify(password,
                 found.map(PlayerAccount::passwordHash).orElse(null));
         return Result.of(found.filter(account -> correct),
                 () -> ApiError.of(401, "wrong_login", "The name or password is wrong."))
@@ -66,7 +66,7 @@ final class PlayerAccounts {
     /** Also signs the player out everywhere, so the answer holds a new session. */
     Result<Session> changePassword(UUID playerId, String currentPassword, String newPassword) {
         return Result.of(store.byId(playerId)
-                .filter(account -> hasher.verify(PlayerRules.forVerify(currentPassword), account.passwordHash())),
+                .filter(account -> hasher.verify(currentPassword, account.passwordHash())),
                 () -> ApiError.invalid("The current password is wrong."))
                 .flatMap(account -> Result.of(
                         store.changePassword(playerId, account.tokenVersion(), hasher.hash(newPassword)),
