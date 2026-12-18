@@ -23,7 +23,7 @@ final class PlayerSessions {
 
     Session open(PlayerAccount account) {
         return new Session(tokens.issue(account.player().id().toString(), account.tokenVersion()),
-                LocalTokens.MINUTES, account.player());
+                tokens.minutes(), account.player());
     }
 
     /**

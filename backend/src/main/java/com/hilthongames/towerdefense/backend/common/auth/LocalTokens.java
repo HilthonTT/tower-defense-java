@@ -15,7 +15,6 @@ import org.jose4j.lang.JoseException;
 
 /** Tokens this backend issues after a password sign-in, signed with HS512. */
 public final class LocalTokens implements Tokens {
-    public static final int MINUTES = 60;
     private static final String ISSUER = "game-backend";
     /** Staff tokens and player tokens must never be accepted for one another. */
     public static final String STAFF = "game-backend-staff";
@@ -24,17 +23,16 @@ public final class LocalTokens implements Tokens {
     private final HmacKey key;
     private final JwtConsumer consumer;
     private final String audience;
+    private final int minutes;
 
     /** HS512 needs a key of at least 512 bits. */
     public static final int MIN_SECRET_BYTES = 64;
 
-    /** Staff tokens. */
-    public LocalTokens(byte[] secret) {
-        this(secret, STAFF);
-    }
-
-    /** @param audience {@link #STAFF} or {@link #PLAYERS} */
-    public LocalTokens(byte[] secret, String audience) {
+    /**
+     * @param audience {@link #STAFF} or {@link #PLAYERS}
+     * @param minutes  how long a token is valid
+     */
+    public LocalTokens(byte[] secret, String audience, int minutes) {
         if (secret == null || secret.length < MIN_SECRET_BYTES) {
             throw new IllegalArgumentException(
                     "The token secret must be at least " + MIN_SECRET_BYTES + " bytes for HS512.");
@@ -42,7 +40,11 @@ public final class LocalTokens implements Tokens {
         if (!STAFF.equals(audience) && !PLAYERS.equals(audience)) {
             throw new IllegalArgumentException("Unknown token audience " + audience);
         }
+        if (minutes < 1) {
+            throw new IllegalArgumentException("Tokens must be valid for at least a minute.");
+        }
         this.audience = audience;
+        this.minutes = minutes;
         key = new HmacKey(secret.clone());
         consumer = new JwtConsumerBuilder()
                 .setJwsAlgorithmConstraints(
@@ -56,6 +58,11 @@ public final class LocalTokens implements Tokens {
         return audience;
     }
 
+    /** How long a token is valid. */
+    public int minutes() {
+        return minutes;
+    }
+
     public String issue(String subject, int version) {
         JwtClaims claims = new JwtClaims();
         claims.setIssuer(ISSUER);
@@ -63,7 +70,7 @@ public final class LocalTokens implements Tokens {
         claims.setSubject(subject);
         claims.setClaim("ver", version);
         claims.setIssuedAtToNow();
-        claims.setExpirationTimeMinutesInTheFuture(MINUTES);
+        claims.setExpirationTimeMinutesInTheFuture(minutes);
         JsonWebSignature signature = new JsonWebSignature();
         signature.setAlgorithmHeaderValue(AlgorithmIdentifiers.HMAC_SHA512);
         signature.setKey(key);

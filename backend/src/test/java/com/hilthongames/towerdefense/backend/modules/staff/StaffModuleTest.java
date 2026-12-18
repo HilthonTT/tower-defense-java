@@ -22,14 +22,14 @@ class StaffModuleTest {
 
     @Test
     void playerTokensCannotBeUsedForStaff() {
-        LocalTokens players = new LocalTokens(SECRET, LocalTokens.PLAYERS);
+        LocalTokens players = new LocalTokens(SECRET, LocalTokens.PLAYERS, 60);
         assertThrows(IllegalArgumentException.class, () -> module(players));
-        assertEquals(Optional.empty(), module(new LocalTokens(SECRET)).callerFor(players.issue("anyone", 0)));
+        assertEquals(Optional.empty(), module(new LocalTokens(SECRET, LocalTokens.STAFF, 60)).callerFor(players.issue("anyone", 0)));
     }
 
     @Test
     void brokenSubjectIsRefusedInsteadOfFailing() {
-        LocalTokens tokens = new LocalTokens(SECRET);
+        LocalTokens tokens = new LocalTokens(SECRET, LocalTokens.STAFF, 60);
         assertEquals(Optional.empty(), module(tokens).callerFor(tokens.issue("not-an-id", 0)));
     }
 }

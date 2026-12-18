@@ -42,7 +42,7 @@ final class StaffSessions {
     Result<Session> open(StoredAccount stored) {
         Account account = stored.account();
         return requirePasswords().map(signer -> new Session(
-                signer.issue(account.id().toString(), stored.tokenVersion()), LocalTokens.MINUTES, account,
+                signer.issue(account.id().toString(), stored.tokenVersion()), signer.minutes(), account,
                 account.role().permissions()));
     }
 
