@@ -21,6 +21,17 @@ class JsonTest {
     }
 
     @Test
+    void aNumberIsNotTheNameOfAnEnumValue() {
+        // Used to pick the value by its position, so {"role": 0} made an owner.
+        record Wanted(Thread.State state) {
+        }
+        assertEquals(new Wanted(Thread.State.NEW), Json.readRequest("{\"state\":\"NEW\"}".getBytes(StandardCharsets.UTF_8), Wanted.class).orThrow());
+        for (String json : new String[] {"{\"state\":0}", "{\"state\":\"0\"}"}) {
+            assertInstanceOf(Result.Failure.class, Json.readRequest(json.getBytes(StandardCharsets.UTF_8), Wanted.class), json);
+        }
+    }
+
+    @Test
     void aBadTimeIsTheCallersMistake() {
         for (String json : new String[] {"{\"at\":\"yesterday\"}", "{\"at\":12}", "{\"at\":{}}"}) {
             Result.Failure<At> failure = assertInstanceOf(Result.Failure.class, read(json), json);
