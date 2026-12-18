@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -222,22 +223,29 @@ public final class EventBus implements AutoCloseable {
             wakeup.release();
         }
         List<DeadLetters.Stored> dead = DeadLetters.find(db, module, id, RETRY_LIMIT_DAYS);
-        for (DeadLetters.Stored letter : dead) {
-            Subscription<?> subscription = subscriptions.stream().filter(s -> s.name.equals(letter.subscription()))
-                    .findFirst().orElse(null);
-            if (subscription == null) {
-                return Result.fail(ApiError.conflict("subscription_gone",
-                        "The subscription " + letter.subscription() + " no longer exists."));
-            }
-            try {
-                subscription.deliver(db, letter.message(), Tracing.current());
-            } catch (RuntimeException e) {
-                DeadLetters.store(db, subscription, letter.message(), 1, e.toString());
-                return Result.fail(ApiError.conflict("still_failing",
-                        letter.subscription() + " still fails: " + e));
-            }
+        // Every subscriber gets its turn, also after one that still fails.
+        List<ApiError> errors = dead.stream().map(this::redeliver).flatMap(Optional::stream).toList();
+        if (!errors.isEmpty()) {
+            return Result.fail(errors.getFirst());
         }
         return rearmed || !dead.isEmpty() ? Result.ok(id) : Result.fail(notFound);
+    }
+
+    /** Empty when the subscriber handled the dead letter; otherwise why it could not. */
+    private Optional<ApiError> redeliver(DeadLetters.Stored letter) {
+        Subscription<?> subscription = subscriptions.stream().filter(s -> s.name.equals(letter.subscription()))
+                .findFirst().orElse(null);
+        if (subscription == null) {
+            return Optional.of(ApiError.conflict("subscription_gone",
+                    "The subscription " + letter.subscription() + " no longer exists."));
+        }
+        try {
+            subscription.deliver(db, letter.message(), Tracing.current());
+            return Optional.empty();
+        } catch (RuntimeException e) {
+            DeadLetters.store(db, subscription, letter.message(), 1, e.toString());
+            return Optional.of(ApiError.conflict("still_failing", letter.subscription() + " still fails: " + e));
+        }
     }
 
     /** Removes delivered events after a week and inbox rows after a month. */

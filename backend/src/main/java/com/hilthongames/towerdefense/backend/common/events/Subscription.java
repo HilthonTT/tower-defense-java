@@ -41,7 +41,7 @@ final class Subscription<E extends Event> {
                 .with("messaging.message.id", message.id().toString())) {
             try {
                 E event = Json.readEvent(message.payload(), type);
-                db.tx(tx -> {
+                boolean first = db.tx(tx -> {
                     int claimed = tx.update("INSERT INTO " + module
                             + ".inbox (event_id, subscription) VALUES (?, ?) ON CONFLICT DO NOTHING",
                             message.id(), name);
@@ -51,10 +51,13 @@ final class Subscription<E extends Event> {
                     // Present only when someone retries an event that had failed for good.
                     tx.update("DELETE FROM " + module + ".dead_letters WHERE event_id = ? AND subscription = ?",
                             message.id(), name);
-                    return null;
+                    return claimed == 1;
                 });
-                handled.increment();
-                Metrics.global().count("events.handled", Map.of("subscription", name));
+                // When one subscriber fails, the others get the event again and skip it.
+                if (first) {
+                    handled.increment();
+                    Metrics.global().count("events.handled", Map.of("subscription", name));
+                }
             } catch (RuntimeException e) {
                 span.failed(e.toString());
                 failed.increment();

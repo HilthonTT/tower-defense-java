@@ -17,7 +17,7 @@ Java 21 tower defense game, split into Gradle modules:
 ./gradlew build
 ```
 
-`AppTest` runs the whole backend and is skipped unless it gets a PostgreSQL database of its own:
+`AppTest` (the whole backend) and `EventBusTest` are skipped unless they get a PostgreSQL database of their own:
 
 ```sh
 docker run -d --name game-test -p 127.0.0.1:5433:5432 -e POSTGRES_USER=game -e POSTGRES_PASSWORD=game postgres:17-alpine
