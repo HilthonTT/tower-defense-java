@@ -1,5 +1,6 @@
 package com.hilthongames.towerdefense.backend.modules.players;
 
+import com.hilthongames.towerdefense.backend.common.Ids;
 import com.hilthongames.towerdefense.backend.common.auth.LocalTokens;
 import com.hilthongames.towerdefense.backend.common.auth.TtlCache;
 import java.time.Duration;
@@ -31,27 +32,14 @@ final class PlayerSessions {
      * signed out.
      */
     Optional<UUID> playerFor(String token) {
-        return tokens.verify(token).flatMap(identity -> parse(identity.subject()).flatMap(id -> {
-            Optional<PlayerAccount> account = cache.get(id);
-            if (account.isEmpty()) {
-                account = store.byId(id);
-                account.ifPresent(found -> cache.put(id, found));
-            }
-            return account.filter(a -> a.tokenVersion() == identity.version() && a.player().active()).map(a -> id);
-        }));
+        return tokens.verify(token).flatMap(identity -> Ids.parse(identity.subject())
+                .flatMap(id -> cache.get(id, store::byId))
+                .filter(account -> account.tokenVersion() == identity.version() && account.player().active())
+                .map(account -> account.player().id()));
     }
 
     /** Call after a change that may end the player's sessions. */
     void forget(UUID playerId) {
         cache.remove(playerId);
-    }
-
-    /** Only this backend signs these tokens, but a broken subject must not become a 500. */
-    private static Optional<UUID> parse(String subject) {
-        try {
-            return Optional.of(UUID.fromString(subject));
-        } catch (IllegalArgumentException e) {
-            return Optional.empty();
-        }
     }
 }

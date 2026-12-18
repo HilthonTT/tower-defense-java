@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.hilthongames.towerdefense.backend.common.ApiError;
+import com.hilthongames.towerdefense.backend.common.Ids;
 import com.hilthongames.towerdefense.backend.common.Json;
 import com.hilthongames.towerdefense.backend.common.Page;
 import com.hilthongames.towerdefense.backend.common.Result;
@@ -32,19 +33,7 @@ public record Request(
 
     /** An id that cannot exist is simply not found. */
     public Result<UUID> pathId(String name) {
-        try {
-            String raw = path.get(name);
-            if (raw == null) {
-                return Result.fail(ApiError.notFound(name));
-            }
-            UUID id = UUID.fromString(raw);
-            if (id.toString().equalsIgnoreCase(raw)) {
-                return Result.ok(id);
-            }
-        } catch (IllegalArgumentException e) {
-            // Falls through to the failure below.
-        }
-        return Result.fail(ApiError.notFound(name));
+        return Result.of(Ids.parse(path.get(name)), () -> ApiError.notFound(name));
     }
 
     /** The {@code ?search=} text, or an empty Optional when there is none. */

@@ -1,6 +1,7 @@
 package com.hilthongames.towerdefense.backend.modules.staff;
 
 import com.hilthongames.towerdefense.backend.common.ApiError;
+import com.hilthongames.towerdefense.backend.common.Ids;
 import com.hilthongames.towerdefense.backend.common.Result;
 import com.hilthongames.towerdefense.backend.common.auth.Caller;
 import com.hilthongames.towerdefense.backend.common.auth.LocalTokens;
@@ -64,14 +65,8 @@ final class StaffSessions {
     }
 
     private Optional<StoredAccount> localAccount(Tokens.Identity identity) {
-        return parse(identity.subject()).flatMap(id -> {
-            Optional<StoredAccount> stored = cache.get(id);
-            if (stored.isEmpty()) {
-                stored = store.byId(id);
-                stored.ifPresent(found -> cache.put(id, found));
-            }
-            return stored.filter(found -> found.tokenVersion() == identity.version());
-        });
+        return Ids.parse(identity.subject()).flatMap(id -> cache.get(id, store::byId))
+                .filter(found -> found.tokenVersion() == identity.version());
     }
 
     /**
@@ -86,14 +81,5 @@ final class StaffSessions {
         return store.linkOidcSubject(identity.verifiedEmail().toLowerCase(Locale.ROOT), identity.subject())
                 // Another request of the same person may have linked it just now.
                 .or(() -> store.byOidcSubject(identity.subject()));
-    }
-
-    /** Only this backend signs these tokens, but a broken subject must not become a 500. */
-    private static Optional<UUID> parse(String subject) {
-        try {
-            return Optional.of(UUID.fromString(subject));
-        } catch (IllegalArgumentException e) {
-            return Optional.empty();
-        }
     }
 }
