@@ -27,10 +27,6 @@ public final class Shot {
         return stats;
     }
 
-    Enemy target() {
-        return target;
-    }
-
     public TowerType tower() {
         return tower;
     }

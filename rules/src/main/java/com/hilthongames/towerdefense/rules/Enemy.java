@@ -23,7 +23,7 @@ public final class Enemy {
         position = path.at(0);
     }
 
-    public void move(boolean paved) {
+    void move(boolean paved) {
         travelled += paved && !type.flying() ? type.speed * 5 / 4 : type.speed;
         position = path.at(travelled);
     }

@@ -12,7 +12,6 @@ import java.util.regex.Pattern;
  * values only inside {@link #then}, which runs when everything was right.
  */
 public final class Validation {
-    private static final Pattern CODE = Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
     private static final Pattern EMAIL = Pattern.compile("[^@\\s]+@[^@\\s]+\\.[^@\\s]+");
 
     private final List<ApiError.FieldError> errors = new ArrayList<>();
@@ -31,15 +30,6 @@ public final class Validation {
         that(trimmed.length() <= maxLength && trimmed.chars().noneMatch(Character::isISOControl), field,
                 "must be at most " + maxLength + " characters without control characters.");
         return trimmed;
-    }
-
-    /**
-     * A short identifier such as a game slug, currency, item code or match mode.
-     */
-    public String code(String field, String value) {
-        that(value != null && CODE.matcher(value).matches(), field,
-                "must be 1-64 lower-case letters, digits, '-' or '_'.");
-        return value;
     }
 
     public String email(String field, String value) {

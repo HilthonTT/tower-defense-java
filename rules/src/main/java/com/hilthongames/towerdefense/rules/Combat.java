@@ -76,7 +76,7 @@ final class Combat {
             happenings.add(new Happening.Hit(shot.tower(), at));
             long blast = (long) shot.level().splash() * shot.level().splash();
             for (Enemy enemy : enemies) {
-                boolean struck = enemy == shot.target() || blast > 0 && canHit(shot.tower(), enemy)
+                boolean struck = enemy == shot.aimedAt() || blast > 0 && canHit(shot.tower(), enemy)
                         && at.distanceSquared(enemy.position()) <= blast;
                 if (struck && enemy.alive()) {
                     enemy.hit(shot.level().damage());

@@ -80,7 +80,7 @@ public final class Tracing {
         private final Kind kind;
         private final String traceId;
         private final String parentId;
-        private String name;
+        private final String name;
         private String error;
 
         private Span(String name, Kind kind, String traceId, String parentId) {
@@ -94,10 +94,6 @@ public final class Tracing {
 
         public String traceParent() {
             return "00-" + traceId + "-" + spanId + "-01";
-        }
-
-        public void rename(String newName) {
-            name = newName;
         }
 
         public Span with(String key, String value) {
