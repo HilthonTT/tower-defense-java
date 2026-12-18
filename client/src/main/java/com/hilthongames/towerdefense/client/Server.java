@@ -8,8 +8,10 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,6 +23,7 @@ import com.hilthongames.towerdefense.rules.TowerType;
 
 import javafx.application.Platform;
 
+/** Talks to the backend. Every answer, also a failure, arrives on the JavaFX thread. */
 public final class Server {
     record Player(String id, String username, long xp, int level, long levelXp, Long nextLevelXp) {
     }
@@ -44,23 +47,36 @@ public final class Server {
     record Entry(long rank, String playerId, String username, long bestScore, int wins, int games) {
     }
 
-    record Board(String map, String period, List<Entry> entries) {
+    /** @param name the id of the map */
+    record Board(String name, String period, List<Entry> entries) {
     }
 
+    private static final System.Logger LOG = System.getLogger(Server.class.getName());
     private static final ObjectMapper JSON = JsonMapper.builder()
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final URI address;
+    private final Executor answers;
     private volatile String token;
 
     /** @throws IllegalArgumentException when the text is not a web address */
-    public Server(final String address) {
+    public Server(String address) {
+        this(address, Platform::runLater);
+    }
+
+    /** @param answers runs the callbacks */
+    Server(String address, Executor answers) {
         URI uri = URI.create(address.strip().replaceAll("/+$", ""));
-        if (uri.getHost() == null || !("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))) {
+        if (uri.getHost() == null
+                || !("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))) {
             throw new IllegalArgumentException("The address must start with http:// or https://");
         }
+        if (uri.getRawQuery() != null || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException("The address must not contain ? or #");
+        }
         this.address = uri;
+        this.answers = answers;
     }
 
     void register(String username, String password, Consumer<Reply<Session>> then) {
@@ -114,41 +130,81 @@ public final class Server {
 
     /** Safe to repeat: the backend keeps the first result. */
     void finish(String run, int ticks, List<Action> actions, Consumer<Reply<Run>> then) {
-        call("POST", "/v1/runs/" + run + "/finish", Map.of("ticks", ticks, "actions", actions), Run.class, then);
+        // Copied, because the request is written on another thread.
+        call("POST", "/v1/runs/" + run + "/finish", Map.of("ticks", ticks, "actions", List.copyOf(actions)),
+                Run.class, then);
     }
 
     private <T> void call(String method, String path, Object body, Class<T> type, Consumer<Reply<T>> then) {
         Thread.ofVirtual().start(() -> {
             Reply<T> reply = send(method, path, body, type);
-            Platform.runLater(() -> then.accept(reply));
+            answers.execute(() -> then.accept(reply));
         });
     }
 
     private <T> Reply<T> send(String method, String path, Object body, Class<T> type) {
         try {
-            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(address + path))
-                    .timeout(Duration.ofSeconds(15)).header("Content-Type", "application/json")
-                    .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
-                            : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
-
-            if (token != null) {
-                request.header("Authorization", "Bearer " + token);
-            }
-
-            HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() < 300) {
-                return new Reply.Ok<>(JSON.readValue(response.body(), type));
-            }
-
-            JsonNode problem = JSON.readTree(response.body());
-
-            return new Reply.Refused<>(problem.path("title").asText("error"),
-                    problem.path("detail").asText("The server answered with error " + response.statusCode() + "."));
+            return read(http.send(request(method, path, body), HttpResponse.BodyHandlers.ofString()), type);
+        } catch (JsonProcessingException e) {
+            return failed(method, path, e);
         } catch (IOException e) {
             return new Reply.Refused<>(Reply.OFFLINE, "The server cannot be reached.");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Reply.Refused<>(Reply.OFFLINE, "The request was stopped.");
+        } catch (RuntimeException e) {
+            // Without an answer the screen would wait forever.
+            return failed(method, path, e);
         }
+    }
+
+    private HttpRequest request(String method, String path, Object body) throws JsonProcessingException {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(address + path))
+                .timeout(Duration.ofSeconds(15))
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
+        if (body != null) {
+            request.header("Content-Type", "application/json");
+        }
+        String current = token;
+        if (current != null) {
+            request.header("Authorization", "Bearer " + current);
+        }
+        return request.build();
+    }
+
+    private static <T> Reply<T> read(HttpResponse<String> response, Class<T> type) {
+        int status = response.statusCode();
+        if (status >= 300) {
+            return refused(status, response.body());
+        }
+        try {
+            T value = JSON.readValue(response.body(), type);
+            if (value != null) {
+                return new Reply.Ok<>(value);
+            }
+        } catch (JsonProcessingException e) {
+            LOG.log(System.Logger.Level.WARNING, "Cannot read the answer as " + type.getSimpleName(), e);
+        }
+        return new Reply.Refused<>(Reply.ERROR, "The server sent an answer that this game does not understand.");
+    }
+
+    /** Not every refusal is a problem document: a proxy in front of the backend answers with a web page. */
+    private static <T> Reply<T> refused(int status, String body) {
+        String code = Reply.ERROR;
+        String message = "The server answered with error " + status + ".";
+        try {
+            JsonNode problem = JSON.readTree(body);
+            code = problem.path("title").asText(code);
+            message = problem.path("detail").asText(message);
+        } catch (JsonProcessingException e) {
+            // The status is all there is to tell.
+        }
+        return new Reply.Refused<>(code, message);
+    }
+
+    private static <T> Reply<T> failed(String method, String path, Exception e) {
+        LOG.log(System.Logger.Level.ERROR, "Cannot send " + method + " " + path, e);
+        return new Reply.Refused<>(Reply.CLIENT_ERROR, "The game could not send this request.");
     }
 }
