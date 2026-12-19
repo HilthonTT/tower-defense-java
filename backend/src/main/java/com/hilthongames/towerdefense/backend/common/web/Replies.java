@@ -44,6 +44,12 @@ final class Replies {
         byte[] bytes = Json.write(response.body()).getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type",
                 response.status() >= 400 ? "application/problem+json" : "application/json");
+        if (exchange.getRequestMethod().equals("HEAD")) {
+            // Only the headers; they still tell how long the answer to GET is.
+            exchange.getResponseHeaders().set("Content-Length", Integer.toString(bytes.length));
+            exchange.sendResponseHeaders(response.status(), -1);
+            return;
+        }
         exchange.sendResponseHeaders(response.status(), bytes.length);
         exchange.getResponseBody().write(bytes);
     }

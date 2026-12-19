@@ -44,7 +44,17 @@ class WebServerTest {
     void aWrongMethodTellsWhichOnesWork() throws Exception {
         HttpResponse<String> answer = send("DELETE", "/things/1");
         assertEquals(405, answer.statusCode());
-        assertEquals(Optional.of("GET, PUT"), answer.headers().firstValue("Allow"));
+        assertEquals(Optional.of("GET, HEAD, PUT"), answer.headers().firstValue("Allow"));
+    }
+
+    @Test
+    void headGivesTheHeadersOfGetWithoutTheBody() throws Exception {
+        HttpResponse<String> get = send("GET", "/things/1");
+        HttpResponse<String> head = send("HEAD", "/things/1");
+        assertEquals(200, head.statusCode());
+        assertEquals("", head.body());
+        assertEquals(get.headers().firstValue("Content-Length"), head.headers().firstValue("Content-Length"));
+        assertEquals(404, send("HEAD", "/nothing").statusCode());
     }
 
     @Test

@@ -72,16 +72,22 @@ public final class Router {
 
     /**
      * The route for a path, or null; fixed text goes before a placeholder, so
-     * /staff/me beats /staff/{id}.
+     * /staff/me beats /staff/{id}. HEAD is answered by the route for GET.
      */
     Match find(String method, String path) {
-        return all(path).stream().filter(m -> m.route().method().equals(method))
+        String wanted = method.equals("HEAD") ? "GET" : method;
+        return all(path).stream().filter(m -> m.route().method().equals(wanted))
                 .min((a, b) -> Integer.compare(a.path().size(), b.path().size())).orElse(null);
     }
 
     /** The methods a path supports, in alphabetical order; empty when there is no such path. */
     SortedSet<String> methods(String path) {
-        return all(path).stream().map(m -> m.route().method()).collect(Collectors.toCollection(TreeSet::new));
+        SortedSet<String> methods = all(path).stream().map(m -> m.route().method())
+                .collect(Collectors.toCollection(TreeSet::new));
+        if (methods.contains("GET")) {
+            methods.add("HEAD");
+        }
+        return methods;
     }
 
     private List<Match> all(String path) {
