@@ -8,7 +8,11 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -58,15 +62,19 @@ public final class Server {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final URI address;
     private final Executor answers;
+    private final Duration patience;
     private volatile String token;
 
     /** @throws IllegalArgumentException when the text is not a web address */
     public Server(String address) {
-        this(address, Platform::runLater);
+        this(address, Platform::runLater, Duration.ofSeconds(15));
     }
 
-    /** @param answers runs the callbacks */
-    Server(String address, Executor answers) {
+    /**
+     * @param answers  runs the callbacks
+     * @param patience how long a request may take, from connecting to the last byte of the answer
+     */
+    Server(String address, Executor answers, Duration patience) {
         URI uri = URI.create(address.strip().replaceAll("/+$", ""));
         if (uri.getHost() == null
                 || !("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))) {
@@ -77,6 +85,7 @@ public final class Server {
         }
         this.address = uri;
         this.answers = answers;
+        this.patience = patience;
     }
 
     void register(String username, String password, Consumer<Reply<Session>> then) {
@@ -143,13 +152,20 @@ public final class Server {
     }
 
     private <T> Reply<T> send(String method, String path, Object body, Class<T> type) {
+        CompletableFuture<HttpResponse<String>> answer = null;
         try {
-            return read(http.send(request(method, path, body), HttpResponse.BodyHandlers.ofString()), type);
+            answer = http.sendAsync(request(method, path, body), HttpResponse.BodyHandlers.ofString());
+            // The timeout of HttpRequest stops at the headers, so a body that never ends would wait forever.
+            return read(answer.get(patience.toMillis(), TimeUnit.MILLISECONDS), type);
         } catch (JsonProcessingException e) {
             return failed(method, path, e);
-        } catch (IOException e) {
-            return new Reply.Refused<>(Reply.OFFLINE, "The server cannot be reached.");
+        } catch (ExecutionException e) {
+            return e.getCause() instanceof IOException ? unreachable() : failed(method, path, e);
+        } catch (TimeoutException e) {
+            answer.cancel(true);
+            return unreachable();
         } catch (InterruptedException e) {
+            answer.cancel(true);
             Thread.currentThread().interrupt();
             return new Reply.Refused<>(Reply.OFFLINE, "The request was stopped.");
         } catch (RuntimeException e) {
@@ -160,7 +176,6 @@ public final class Server {
 
     private HttpRequest request(String method, String path, Object body) throws JsonProcessingException {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(address + path))
-                .timeout(Duration.ofSeconds(15))
                 .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
         if (body != null) {
@@ -201,6 +216,10 @@ public final class Server {
             // The status is all there is to tell.
         }
         return new Reply.Refused<>(code, message);
+    }
+
+    private static <T> Reply<T> unreachable() {
+        return new Reply.Refused<>(Reply.OFFLINE, "The server cannot be reached.");
     }
 
     private static <T> Reply<T> failed(String method, String path, Exception e) {

@@ -14,8 +14,10 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
@@ -28,6 +30,8 @@ class ServerTest {
     private static final String SESSION = """
             {"token": "%s", "expiresInMinutes": 60, "player": {"id": "p1", "username": "ann", "active": true,
              "xp": 5, "level": 1, "levelXp": 0, "nextLevelXp": 100}}""";
+
+    private static final Duration PATIENCE = Duration.ofSeconds(15);
 
     private HttpServer backend;
     private Server server;
@@ -49,7 +53,7 @@ class ServerTest {
             }
         });
         backend.start();
-        server = new Server(address() + "/", Runnable::run);
+        server = new Server(address() + "/", Runnable::run, PATIENCE);
     }
 
     @AfterEach
@@ -126,6 +130,27 @@ class ServerTest {
     }
 
     @Test
+    void anAnswerThatStopsHalfwayIsOffline() throws Exception {
+        CountDownLatch done = new CountDownLatch(1);
+        backend.createContext("/v1/me/wallet", exchange -> {
+            try (exchange) {
+                exchange.sendResponseHeaders(200, 100);
+                exchange.getResponseBody().write('{');
+                exchange.getResponseBody().flush();
+                done.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        server = new Server(address(), Runnable::run, Duration.ofMillis(500));
+        try {
+            assertEquals(Reply.OFFLINE, refused(server::wallet).code());
+        } finally {
+            done.countDown();
+        }
+    }
+
+    @Test
     void tooManyAttemptsMayWorkLater() {
         assertTrue(new Reply.Refused<>("too_many_attempts", "").mayWorkLater());
     }
@@ -133,7 +158,7 @@ class ServerTest {
     @Test
     void acceptsAnyCaseInTheAddress() throws Exception {
         answer = "{\"coins\": 1, \"gems\": 2}";
-        server = new Server(" " + address().replace("http", "HTTP") + "// ", Runnable::run);
+        server = new Server(" " + address().replace("http", "HTTP") + "// ", Runnable::run, PATIENCE);
         assertEquals(new Server.Wallet(1, 2), ok(server::wallet));
     }
 
