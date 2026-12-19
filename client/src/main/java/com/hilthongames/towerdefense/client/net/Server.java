@@ -1,4 +1,4 @@
-package com.hilthongames.towerdefense.client;
+package com.hilthongames.towerdefense.client.net;
 
 import java.io.IOException;
 import java.net.URI;
@@ -29,30 +29,30 @@ import javafx.application.Platform;
 
 /** Talks to the backend. Every answer, also a failure, arrives on the JavaFX thread. */
 public final class Server {
-    record Player(String id, String username, long xp, int level, long levelXp, Long nextLevelXp) {
+    public record Player(String id, String username, long xp, int level, long levelXp, Long nextLevelXp) {
     }
 
-    record Session(String token, Player player) {
+    public record Session(String token, Player player) {
     }
 
-    record Wallet(long coins, long gems) {
+    public record Wallet(long coins, long gems) {
     }
 
-    record Offer(TowerType tower, String currency, long price) {
+    public record Offer(TowerType tower, String currency, long price) {
     }
 
-    record Best(String map, long score, int stars, int wins, int games) {
+    public record Best(String map, long score, int stars, int wins, int games) {
     }
 
-    record Run(String id, List<TowerType> towers, boolean won, long score, int stars, int wavesCleared, int coins,
+    public record Run(String id, List<TowerType> towers, boolean won, long score, int stars, int wavesCleared, int coins,
             int xp) {
     }
 
-    record Entry(long rank, String playerId, String username, long bestScore, int wins, int games) {
+    public record Entry(long rank, String playerId, String username, long bestScore, int wins, int games) {
     }
 
     /** @param name the id of the map */
-    record Board(String name, String period, List<Entry> entries) {
+    public record Board(String name, String period, List<Entry> entries) {
     }
 
     private static final System.Logger LOG = System.getLogger(Server.class.getName());
@@ -88,11 +88,11 @@ public final class Server {
         this.patience = patience;
     }
 
-    void register(String username, String password, Consumer<Reply<Session>> then) {
+    public void register(String username, String password, Consumer<Reply<Session>> then) {
         signIn("/v1/players/register", username, password, then);
     }
 
-    void login(String username, String password, Consumer<Reply<Session>> then) {
+    public void login(String username, String password, Consumer<Reply<Session>> then) {
         signIn("/v1/players/login", username, password, then);
     }
 
@@ -105,40 +105,40 @@ public final class Server {
         });
     }
 
-    void me(Consumer<Reply<Player>> then) {
+    public void me(Consumer<Reply<Player>> then) {
         call("GET", "/v1/me", null, Player.class, then);
     }
 
-    void wallet(Consumer<Reply<Wallet>> then) {
+    public void wallet(Consumer<Reply<Wallet>> then) {
         call("GET", "/v1/me/wallet", null, Wallet.class, then);
     }
 
-    void towers(Consumer<Reply<TowerType[]>> then) {
+    public void towers(Consumer<Reply<TowerType[]>> then) {
         call("GET", "/v1/me/towers", null, TowerType[].class, then);
     }
 
-    void unlock(TowerType tower, Consumer<Reply<TowerType[]>> then) {
+    public void unlock(TowerType tower, Consumer<Reply<TowerType[]>> then) {
         call("POST", "/v1/me/towers/" + tower.name(), null, TowerType[].class, then);
     }
 
-    void shop(Consumer<Reply<Offer[]>> then) {
+    public void shop(Consumer<Reply<Offer[]>> then) {
         call("GET", "/v1/shop", null, Offer[].class, then);
     }
 
-    void best(Consumer<Reply<Best[]>> then) {
+    public void best(Consumer<Reply<Best[]>> then) {
         call("GET", "/v1/me/maps", null, Best[].class, then);
     }
 
-    void leaderboard(GameMap map, String period, Consumer<Reply<Board>> then) {
+    public void leaderboard(GameMap map, String period, Consumer<Reply<Board>> then) {
         call("GET", "/v1/leaderboards/" + map.id() + "?limit=20&period=" + period, null, Board.class, then);
     }
 
-    void start(GameMap map, Consumer<Reply<Run>> then) {
+    public void start(GameMap map, Consumer<Reply<Run>> then) {
         call("POST", "/v1/runs", Map.of("map", map.id(), "rulesVersion", Game.RULES_VERSION), Run.class, then);
     }
 
     /** Safe to repeat: the backend keeps the first result. */
-    void finish(String run, int ticks, List<Action> actions, Consumer<Reply<Run>> then) {
+    public void finish(String run, int ticks, List<Action> actions, Consumer<Reply<Run>> then) {
         // Copied, because the request is written on another thread.
         call("POST", "/v1/runs/" + run + "/finish", Map.of("ticks", ticks, "actions", List.copyOf(actions)),
                 Run.class, then);

@@ -1,9 +1,9 @@
-package com.hilthongames.towerdefense.client;
+package com.hilthongames.towerdefense.client.net;
 
 import java.util.Set;
 
 /** What came back from the backend: a value, or the reason there is none. */
-sealed interface Reply<T> {
+public sealed interface Reply<T> {
     /** The server could not be reached. */
     String OFFLINE = "offline";
     /** The server answered, but not in a way this game understands. */
@@ -19,7 +19,7 @@ sealed interface Reply<T> {
         private static final Set<String> TEMPORARY = Set.of(OFFLINE, ERROR, "unavailable", "server_error",
                 "too_many_attempts");
 
-        boolean mayWorkLater() {
+        public boolean mayWorkLater() {
             return TEMPORARY.contains(code);
         }
     }

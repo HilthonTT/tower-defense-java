@@ -1,10 +1,11 @@
-package com.hilthongames.towerdefense.client;
+package com.hilthongames.towerdefense.client.graphics;
 
 import java.util.function.IntFunction;
 
 import com.hilthongames.towerdefense.rules.Enemy;
 import com.hilthongames.towerdefense.rules.EnemyType;
 import com.hilthongames.towerdefense.rules.Path;
+import com.hilthongames.towerdefense.rules.Shot;
 
 import javafx.geometry.Point2D;
 
@@ -38,6 +39,12 @@ public final class Track {
         double side = heading(enemy) + Math.PI / 2;
         double offset = offset(enemy.type(), enemy.number());
         return middle.add(Math.cos(side) * offset, Math.sin(side) * offset);
+    }
+
+    /** Where a shot is now, on its way to where its target appears on the screen. */
+    public static Point2D position(Shot shot) {
+        Point2D from = new Point2D(Drawing.pixel(shot.from().x()), Drawing.pixel(shot.from().y()));
+        return from.add(position(shot.aimedAt()).subtract(from).multiply(shot.progress()));
     }
 
     /**

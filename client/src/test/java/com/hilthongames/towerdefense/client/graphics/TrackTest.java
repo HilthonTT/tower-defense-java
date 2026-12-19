@@ -1,4 +1,4 @@
-package com.hilthongames.towerdefense.client;
+package com.hilthongames.towerdefense.client.graphics;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 

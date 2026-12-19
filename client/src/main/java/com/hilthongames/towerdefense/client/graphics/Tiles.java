@@ -1,4 +1,4 @@
-package com.hilthongames.towerdefense.client;
+package com.hilthongames.towerdefense.client.graphics;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -18,25 +18,25 @@ import javafx.scene.layout.StackPane;
  * the top left.
  */
 public final class Tiles {
-    static final int SIZE = 64;
+    public static final int SIZE = 64;
     private static final int COLUMNS = 23;
     private static final int PIXELS = 128; // the sheet has double resolution
     private static final Image SHEET = new Image(
             Objects.requireNonNull(Tiles.class.getResourceAsStream("/assets/tiles.png"), "tiles.png is missing"));
     private static final Map<Integer, Image> CACHE = new HashMap<>();
 
-    static final int CRATER = 19;
-    static final int SPECKS = 20;
-    static final int STAR = 22;
-    static final int BULLET = 272;
-    static final int SHELL = 275;
-    static final int ROCKET = 251;
-    static final int BIG_ROCKET = 252;
-    static final int FLASH = 295;
-    static final int EXPLOSION = 296;
-    static final int FIRE = 298;
-    static final int FIRST_DIGIT = 276;
-    static final int PLUS = 289;
+    public static final int CRATER = 19;
+    public static final int SPECKS = 20;
+    public static final int STAR = 22;
+    public static final int BULLET = 272;
+    public static final int SHELL = 275;
+    public static final int ROCKET = 251;
+    public static final int BIG_ROCKET = 252;
+    public static final int FLASH = 295;
+    public static final int EXPLOSION = 296;
+    public static final int FIRE = 298;
+    public static final int FIRST_DIGIT = 276;
+    public static final int PLUS = 289;
 
     private Tiles() {
     }
