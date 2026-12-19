@@ -1,6 +1,17 @@
 # tower-defense
 
-Java 21 tower defense game, split into Gradle modules:
+A tower defense game in Java 21: hold the road for 20 waves on five maps. Play offline, or sign in to earn coins,
+unlock towers and join the rankings. The backend plays every recorded game again with the same rules, so a score
+cannot be made up.
+
+![The last wave on Borderland](docs/media/last-wave.gif)
+
+| | |
+|---|---|
+| ![Choosing a map](docs/media/menu.png) | ![Building a tower](docs/media/placing-a-tower.png) |
+| ![Rockets on Quarry Crossing](docs/media/rockets.gif) | ![A juggernaut knocks out a tower](docs/media/juggernaut.gif) |
+
+The project is split into Gradle modules:
 
 - `rules`: the game rules, shared by the backend and the client.
 - `backend`: the game backend: PostgreSQL, a plain JDK HTTP server and Jackson.
@@ -10,6 +21,27 @@ Java 21 tower defense game, split into Gradle modules:
 
 - Any JDK 17 or newer to start Gradle. The build itself uses JDK 21, which Gradle downloads if it is not installed.
 - Docker, to run the database or the whole stack.
+
+## Play
+
+```sh
+./gradlew :client:run
+```
+
+Choose "Play without an account" to play right away. To use an account, start the backend first; see
+[Run with Docker](#run-with-docker).
+
+| Key               | What it does                                        |
+|-------------------|-----------------------------------------------------|
+| `1` to `4`        | Pick up a tower; click a free tile to build it      |
+| Shift and click   | Build, and keep the tower in hand for the next tile |
+| Space             | Start the next wave                                 |
+| `U`               | Upgrade the selected tower                          |
+| `S`               | Sell the selected tower                             |
+| `C`               | Clear the selected tree or rock                     |
+| `P`               | Pause                                               |
+| `F`               | Change the speed: 1, 2 or 3 times                   |
+| Esc, right click  | Put the tower down, or deselect                     |
 
 ## Build and test
 
@@ -56,7 +88,22 @@ cp .env.example .env   # then fill in the values
 docker compose up -d --build
 ```
 
+The shop starts empty, so the twin cannon and the rocket launcher stay locked until you give them a price. Use the
+`ADMIN_API_KEY` from `.env`:
+
+```sh
+curl -X PUT http://localhost:8080/v1/admin/shop/ROCKET -H "X-Api-Key: $ADMIN_API_KEY" \
+  -H "Content-Type: application/json" -d '{"currency": "coins", "price": 400, "active": true}'
+```
+
+The other tower is `TWIN`.
+
 Optional extras:
 
 - `docker compose --profile monitoring up -d`: dashboards at http://localhost:3001
 - `docker compose --profile rabbitmq up -d`: RabbitMQ (set `RABBITMQ_PASSWORD` in `.env`)
+
+## Credits
+
+The pictures are from [Kenney](https://kenney.nl): the Tower Defense (top-down) pack and the UI pack RPG extension,
+both CC0. The code is under the [MIT License](LICENSE).
