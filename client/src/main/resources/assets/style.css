@@ -1,0 +1,124 @@
+/* Panels, buttons and bars are Kenney's UI Pack (RPG Expansion). Each picture is cut in nine parts, so the
+   corners keep their shape at every size. */
+
+.root {
+    -fx-font-family: "Segoe UI", "Helvetica Neue", "DejaVu Sans", sans-serif;
+    -fx-font-size: 14px;
+    ink: #43290f;
+    faded: #6b4d2c;
+    cream: #fff6e2;
+}
+.label { -fx-text-fill: ink; }
+.backdrop { -fx-background-image: url("ui/grass.png"); -fx-background-repeat: repeat; }
+.battlefield { -fx-background-color: #2b1c0f; }
+.content { -fx-padding: 12; }
+.scroll-pane, .scroll-pane > .viewport { -fx-background-color: transparent; -fx-background: transparent; }
+
+/* ---- Surfaces ---- */
+
+.card {
+    -fx-border-image-source: url("ui/panel_beigeLight.png");
+    -fx-border-image-slice: 12 fill;
+    -fx-border-image-width: 12;
+    -fx-padding: 4;
+}
+.bar, .panel {
+    -fx-border-image-source: url("ui/panel_brown.png");
+    -fx-border-image-slice: 12 fill;
+    -fx-border-image-width: 12;
+}
+.bar { -fx-padding: 0 4; }
+.panel { -fx-padding: 0; }
+.bar > .label, .panel > .label, .panel > HBox > .label { -fx-text-fill: cream; }
+.inset, .details, .text-field {
+    -fx-border-image-source: url("ui/panelInset_beige.png");
+    -fx-border-image-slice: 8 fill;
+    -fx-border-image-width: 8;
+}
+.bar > .inset, .panel > .inset { -fx-text-fill: ink; }
+.inset { -fx-padding: 0 2; }
+.shade { -fx-background-color: rgba(43, 28, 15, 0.6); }
+
+/* ---- Text ---- */
+
+.title { -fx-font-family: "Georgia", "DejaVu Serif", serif; -fx-font-size: 30px; -fx-font-weight: bold; }
+.heading { -fx-font-family: "Georgia", "DejaVu Serif", serif; -fx-font-size: 18px; -fx-font-weight: bold; }
+.strong { -fx-font-weight: bold; }
+.number { -fx-font-size: 20px; -fx-font-weight: bold; }
+.stars { -fx-font-size: 34px; -fx-text-fill: #c47f00; }
+.quiet { -fx-text-fill: faded; }
+.gold, .bar > .gold { -fx-text-fill: #704200; -fx-font-weight: bold; }
+.good { -fx-text-fill: #2f6b1f; -fx-font-weight: bold; }
+.error, .bar > .error { -fx-text-fill: #9c1c10; -fx-font-weight: bold; }
+.news { -fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: ink; }
+.badge { -fx-text-fill: cream; -fx-font-weight: bold; }
+
+/* ---- Buttons ---- */
+
+.button {
+    -fx-background-color: transparent;
+    -fx-border-image-source: url("ui/buttonLong_beige.png");
+    -fx-border-image-slice: 8 8 12 8 fill;
+    -fx-border-image-width: 8 8 12 8;
+    -fx-text-fill: ink;
+    -fx-padding: 2 8;
+}
+.button:hover { -fx-effect: innershadow(gaussian, rgba(255, 246, 226, 0.75), 14, 0.2, 0, 0); }
+.button:focus-visible { -fx-effect: dropshadow(gaussian, #ffd23c, 6, 0.8, 0, 0); }
+/* The pressed picture is lower, so the button and its text go down together. */
+.button:armed {
+    -fx-border-image-source: url("ui/buttonLong_beige_pressed.png");
+    -fx-border-image-slice: 8 fill;
+    -fx-border-image-width: 8;
+    -fx-border-image-insets: 4 0 0 0;
+}
+.primary, .tab.chosen {
+    -fx-border-image-source: url("ui/buttonLong_brown.png");
+    -fx-text-fill: cream;
+    -fx-font-weight: bold;
+}
+.primary:armed, .tab.chosen:armed { -fx-border-image-source: url("ui/buttonLong_brown_pressed.png"); }
+.panel .primary { -fx-border-image-source: url("ui/buttonLong_grey.png"); -fx-text-fill: ink; }
+.panel .primary:armed { -fx-border-image-source: url("ui/buttonLong_grey_pressed.png"); }
+.tab { -fx-padding: 0 4; }
+.tower { -fx-padding: 0 2; }
+.tower.chosen {
+    -fx-border-image-source: url("ui/buttonLong_grey_pressed.png");
+    -fx-border-image-slice: 8 fill;
+    -fx-border-image-width: 8;
+    -fx-border-image-insets: 4 0 0 0;
+}
+.plain, .plain:armed { -fx-border-image-source: null; -fx-text-fill: faded; -fx-underline: true; }
+.panel .plain { -fx-text-fill: cream; }
+
+.text-field {
+    -fx-background-color: transparent;
+    -fx-text-fill: ink;
+    -fx-prompt-text-fill: #755a36;
+    -fx-highlight-fill: #996f45;
+    -fx-highlight-text-fill: cream;
+    -fx-padding: 2 6;
+}
+.text-field:focused { -fx-effect: dropshadow(gaussian, #996f45, 5, 0.7, 0, 0); }
+
+/* ---- Bars ---- */
+
+.progress-bar { -fx-pref-height: 18; -fx-min-height: 18; -fx-max-height: 18; }
+.progress-bar > .track {
+    -fx-background-color: transparent;
+    -fx-border-image-source: url("ui/barBack.png");
+    -fx-border-image-slice: 0 9 0 9 fill;
+    -fx-border-image-width: 0 9 0 9;
+}
+.progress-bar > .bar {
+    -fx-background-color: transparent;
+    -fx-border-image-slice: 0 9 0 9 fill;
+    -fx-border-image-width: 0 9 0 9;
+    -fx-padding: 9 0;
+}
+.experience > .bar { -fx-border-image-source: url("ui/barGreen.png"); }
+.health > .bar { -fx-border-image-source: url("ui/barRed.png"); }
+
+.scroll-bar { -fx-background-color: transparent; -fx-pref-width: 10; -fx-pref-height: 10; }
+.scroll-bar .thumb { -fx-background-color: #996f45; -fx-background-radius: 5; }
+.scroll-bar .increment-button, .scroll-bar .decrement-button { -fx-padding: 0; -fx-opacity: 0; }
