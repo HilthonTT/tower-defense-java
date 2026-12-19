@@ -7,6 +7,8 @@ import com.rabbitmq.client.BuiltinExchangeType;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
+import com.rabbitmq.client.Recoverable;
+import com.rabbitmq.client.RecoveryListener;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -54,6 +56,8 @@ final class RabbitMqTransport implements Transport {
     private final List<Consumer> consumers = new CopyOnWriteArrayList<>();
     private volatile List<Subscription<?>> subscriptions = List.of();
     private volatile Connection connection;
+    /** True from a reconnect until every queue is back: RabbitMQ drops an event that no queue wants. */
+    private volatile boolean recovering;
     private volatile boolean closed;
 
     RabbitMqTransport(Db db, String url, String exchange, EventBus.Options options) {
@@ -104,13 +108,25 @@ final class RabbitMqTransport implements Transport {
         factory.setNetworkRecoveryInterval(RECONNECT_MILLIS);
         factory.setSharedExecutor(executor);
         Connection opened = factory.newConnection("game-backend");
+        ((Recoverable) opened).addRecoveryListener(new RecoveryListener() {
+            @Override
+            public void handleRecoveryStarted(Recoverable lost) {
+                recovering = true;
+            }
+
+            @Override
+            public void handleRecovery(Recoverable restored) {
+                recovering = false;
+            }
+        });
         try {
-            try (Channel setup = opened.createChannel()) {
-                setup.exchangeDeclare(exchange, BuiltinExchangeType.TOPIC, true);
-                for (Subscription<?> subscription : subscriptions) {
-                    setup.queueDeclare(subscription.name, true, false, false, null);
-                    setup.queueBind(subscription.name, exchange, subscription.typeName());
-                }
+            // Stays open: after a lost connection the client uses this same channel to declare
+            // everything again, which matters when RabbitMQ comes back empty.
+            Channel setup = opened.createChannel();
+            setup.exchangeDeclare(exchange, BuiltinExchangeType.TOPIC, true);
+            for (Subscription<?> subscription : subscriptions) {
+                setup.queueDeclare(subscription.name, true, false, false, null);
+                setup.queueBind(subscription.name, exchange, subscription.typeName());
             }
             for (Subscription<?> subscription : subscriptions) {
                 Channel channel = opened.createChannel();
@@ -143,7 +159,7 @@ final class RabbitMqTransport implements Transport {
     @Override
     public void send(Message message) {
         Connection current = connection;
-        if (current == null) {
+        if (current == null || recovering) {
             throw new Unavailable("RabbitMQ is not connected.", null);
         }
         Map<String, Object> headers = new HashMap<>();
