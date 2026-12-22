@@ -123,6 +123,9 @@ public record Config(int port, Database database, String adminApiKey, byte[] tok
 
     private static Telemetry telemetry(Map<String, String> env) {
         String endpoint = Env.text(env, "OTEL_EXPORTER_OTLP_ENDPOINT", null);
+        if (endpoint != null && !endpoint.matches("(?i)https?://[^/].*")) {
+            throw new IllegalArgumentException("OTEL_EXPORTER_OTLP_ENDPOINT must start with http:// or https://");
+        }
         return endpoint == null ? null
                 : new Telemetry(endpoint, Env.text(env, "OTEL_SERVICE_NAME", "tower-defense"),
                         Duration.ofMillis(Env.number(env, "OTEL_METRIC_EXPORT_INTERVAL", 60_000, 100, 3_600_000)));

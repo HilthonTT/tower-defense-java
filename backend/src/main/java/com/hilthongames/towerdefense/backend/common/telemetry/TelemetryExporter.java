@@ -45,7 +45,8 @@ public final class TelemetryExporter implements AutoCloseable {
             throw new IllegalArgumentException("The metric interval must be positive: " + metricInterval);
         }
         this.endpoint = endpoint.replaceAll("/+$", "");
-        URI.create(this.endpoint + "/v1/traces"); // A bad endpoint fails here, not on every export.
+        // A bad endpoint fails here, not on every export; URI.create alone also takes "collector:4318".
+        HttpRequest.newBuilder(URI.create(this.endpoint + "/v1/traces"));
         this.metricInterval = metricInterval;
         this.resource = Map.of("attributes", Otlp.attributes(Map.of("service.name", serviceName)));
         LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
