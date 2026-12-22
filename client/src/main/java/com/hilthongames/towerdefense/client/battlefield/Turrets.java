@@ -5,7 +5,6 @@ import com.hilthongames.towerdefense.client.graphics.Track;
 import com.hilthongames.towerdefense.rules.Enemy;
 import com.hilthongames.towerdefense.rules.Game;
 import com.hilthongames.towerdefense.rules.Happening;
-import com.hilthongames.towerdefense.rules.Path;
 import com.hilthongames.towerdefense.rules.Tower;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -28,10 +27,9 @@ final class Turrets {
     void follow(Game game) {
         for (Happening happening : game.happenings()) {
             if (happening instanceof Happening.Fired(Tower tower, Enemy target)) {
-                Point2D at = Track.position(target);
-                Path.Point from = tower.tile().centre();
-                turrets.computeIfAbsent(tower, t -> new Turret()).goal = Math.toDegrees(Math.atan2(
-                        at.getY() - Drawing.pixel(from.y()), at.getX() - Drawing.pixel(from.x()))) + 90;
+                Point2D from = Drawing.point(tower.tile().centre());
+                turrets.computeIfAbsent(tower, t -> new Turret()).goal = Math.toDegrees(
+                        Track.angle(from, Track.position(target))) + 90;
             }
         }
         for (Turret turret : turrets.values()) {

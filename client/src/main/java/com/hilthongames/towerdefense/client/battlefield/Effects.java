@@ -38,7 +38,7 @@ final class Effects {
      * @param dx   how far it moves during its life
      * @param gold a number to show instead of a picture, or 0
      */
-    private record Effect(Layer layer, int picture, double x, double y, double size, double grow, double dx, double dy,
+    private record Effect(Layer layer, int picture, Point2D at, double size, double grow, double dx, double dy,
             double turn, int born, int life, int gold) {
     }
 
@@ -57,14 +57,12 @@ final class Effects {
 
         for (Happening happening : game.happenings()) {
             switch (happening) {
-                case Happening.Hit(TowerType tower, Path.Point at) -> hit(tower, Drawing.pixel(at.x()),
-                        Drawing.pixel(at.y()));
-                case Happening.Killed killed -> killed(killed.type(), Drawing.pixel(killed.at().x()),
-                        Drawing.pixel(killed.at().y()), killed.gold());
+                case Happening.Hit(TowerType tower, Path.Point at) -> hit(tower, Drawing.point(at));
+                case Happening.Killed(EnemyType type, Path.Point at, int gold) ->
+                    killed(type, Drawing.point(at), gold);
                 case Happening.Stunned(Tower tower, Path.Point from) -> {
-                    air(Tiles.EXPLOSION, Drawing.pixel(tower.tile().centre().x()),
-                            Drawing.pixel(tower.tile().centre().y()), 70, 0.8, 24);
-                    air(Tiles.FLASH, Drawing.pixel(from.x()), Drawing.pixel(from.y()), 60, 0.4, 10);
+                    air(Tiles.EXPLOSION, Drawing.point(tower.tile().centre()), 70, 0.8, 24);
+                    air(Tiles.FLASH, Drawing.point(from), 60, 0.4, 10);
                 }
                 case Happening.Fired fired -> {
                     // The flash is drawn with the tower, because it turns with the barrel.
@@ -78,78 +76,80 @@ final class Effects {
         if (age % 3 == 0) {
             for (Shot shot : game.shots()) {
                 if (shot.tower() == TowerType.ROCKET) {
-                    Point2D at = Track.position(shot);
-                    smoke(WHITE_SMOKE, at.getX(), at.getY(), 11, 34);
+                    smoke(WHITE_SMOKE, Track.position(shot), 11, 34);
                 }
             }
         }
         if (age % 12 == 0) {
             for (Tower tower : game.towers()) {
                 if (tower.stunned()) {
-                    smoke(DARK_SMOKE, Drawing.pixel(tower.tile().centre().x()),
-                            Drawing.pixel(tower.tile().centre().y()), 20, 50);
+                    smoke(DARK_SMOKE, Drawing.point(tower.tile().centre()), 20, 50);
                 }
             }
         }
     }
 
-    private void hit(TowerType tower, double x, double y) {
+    private void hit(TowerType tower, Point2D at) {
         switch (tower) {
-            case GUNNER -> air(Tiles.BULLET, x, y, 34, -0.6, 6);
-            case CANNON -> air(Tiles.EXPLOSION, x, y, 52, 0.8, 14);
-            case TWIN -> air(Tiles.EXPLOSION, x, y, 40, 0.5, 10);
+            case GUNNER -> air(Tiles.BULLET, at, 34, -0.6, 6);
+            case CANNON -> air(Tiles.EXPLOSION, at, 52, 0.8, 14);
+            case TWIN -> air(Tiles.EXPLOSION, at, 40, 0.5, 10);
             case ROCKET -> {
-                air(Tiles.EXPLOSION, x, y, 84, 0.9, 20);
+                air(Tiles.EXPLOSION, at, 84, 0.9, 20);
                 for (int i = 0; i < 4; i++) {
-                    smoke(WHITE_SMOKE, x + random.nextInt(40) - 20, y + random.nextInt(40) - 20, 20, 40);
+                    smoke(WHITE_SMOKE, near(at, 20), 20, 40);
                 }
-                mark(x, y, 48, 300);
+                mark(at, 48, 300);
             }
         }
     }
 
-    private void killed(EnemyType type, double x, double y, int gold) {
+    private void killed(EnemyType type, Point2D at, int gold) {
         boolean boss = type == EnemyType.JUGGERNAUT;
         boolean machine = gold >= 10;
         if (machine) {
-            air(Tiles.FIRE, x, y, boss ? 150 : 64, 1.2, boss ? 45 : 26);
+            air(Tiles.FIRE, at, boss ? 150 : 64, 1.2, boss ? 45 : 26);
             for (int i = 0; i < (boss ? 14 : 4); i++) {
-                smoke(DARK_SMOKE, x + random.nextInt(50) - 25, y + random.nextInt(50) - 25, boss ? 34 : 20, 60);
+                smoke(DARK_SMOKE, near(at, 25), boss ? 34 : 20, 60);
             }
             if (!type.flying()) {
-                mark(x, y, boss ? 110 : 64, 900);
+                mark(at, boss ? 110 : 64, 900);
             }
         } else {
-            smoke(WHITE_SMOKE, x, y, 16, 22);
+            smoke(WHITE_SMOKE, at, 16, 22);
         }
         for (int i = 0; i < Math.min(8, 1 + gold / 8); i++) {
             double angle = random.nextDouble() * 2 * Math.PI;
             double far = 12 + random.nextInt(24);
-            effects.add(new Effect(Layer.GROUND, COINS[random.nextInt(COINS.length)], x, y, 60, 0,
+            effects.add(new Effect(Layer.GROUND, COINS[random.nextInt(COINS.length)], at, 60, 0,
                     Math.cos(angle) * far, Math.sin(angle) * far, 0, age, 70 + random.nextInt(40), 0));
         }
-        effects.add(new Effect(Layer.AIR, 0, x, y - 14, boss ? 26 : 18, 0, 0, -30, 0, age, 50, gold));
+        effects.add(new Effect(Layer.AIR, 0, at.subtract(0, 14), boss ? 26 : 18, 0, 0, -30, 0, age, 50, gold));
     }
 
     /** Leaves and dust where a tree or rock was cleared. */
     void cleared(GameMap.Tile tile) {
-        double x = Drawing.pixel(tile.centre().x());
-        double y = Drawing.pixel(tile.centre().y());
+        Point2D at = Drawing.point(tile.centre());
         for (int i = 0; i < 9; i++) {
-            smoke(WHITE_SMOKE, x + random.nextInt(50) - 25, y + random.nextInt(50) - 25, 22, 34);
+            smoke(WHITE_SMOKE, near(at, 25), 22, 34);
         }
     }
 
-    private void air(int picture, double x, double y, double size, double grow, int life) {
-        effects.add(new Effect(Layer.AIR, picture, x, y, size, grow, 0, 0, random.nextInt(50) - 25, age, life, 0));
+    /** A random place at most this far away, sideways and up or down. */
+    private Point2D near(Point2D at, int far) {
+        return at.add(random.nextInt(2 * far) - far, random.nextInt(2 * far) - far);
     }
 
-    private void mark(double x, double y, double size, int life) {
-        effects.add(new Effect(Layer.GROUND, Tiles.CRATER, x, y, size, 0, 0, 0, random.nextInt(360), age, life, 0));
+    private void air(int picture, Point2D at, double size, double grow, int life) {
+        effects.add(new Effect(Layer.AIR, picture, at, size, grow, 0, 0, random.nextInt(50) - 25, age, life, 0));
     }
 
-    private void smoke(int kind, double x, double y, double size, int life) {
-        effects.add(new Effect(Layer.AIR, kind, x, y, size, 1.4, random.nextInt(14) - 7, -10, 0, age, life, 0));
+    private void mark(Point2D at, double size, int life) {
+        effects.add(new Effect(Layer.GROUND, Tiles.CRATER, at, size, 0, 0, 0, random.nextInt(360), age, life, 0));
+    }
+
+    private void smoke(int kind, Point2D at, double size, int life) {
+        effects.add(new Effect(Layer.AIR, kind, at, size, 1.4, random.nextInt(14) - 7, -10, 0, age, life, 0));
     }
 
     void drawGround(GraphicsContext g) {
@@ -170,8 +170,8 @@ final class Effects {
             double size = effect.size() * (1 + effect.grow() * part);
             // Fast at first and then slower, like something that is thrown.
             double moved = 1 - (1 - part) * (1 - part) * (1 - part);
-            double x = effect.x() + effect.dx() * moved;
-            double y = effect.y() + effect.dy() * moved;
+            double x = effect.at().getX() + effect.dx() * moved;
+            double y = effect.at().getY() + effect.dy() * moved;
             if (effect.gold() > 0) {
                 g.setGlobalAlpha(alpha);
                 drawNumber(g, effect.gold(), x, y, size);

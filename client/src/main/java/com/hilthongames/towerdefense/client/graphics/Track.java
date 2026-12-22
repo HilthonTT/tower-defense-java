@@ -43,7 +43,7 @@ public final class Track {
 
     /** Where a shot is now, on its way to where its target appears on the screen. */
     public static Point2D position(Shot shot) {
-        Point2D from = new Point2D(Drawing.pixel(shot.from().x()), Drawing.pixel(shot.from().y()));
+        Point2D from = Drawing.point(shot.from());
         return from.add(position(shot.aimedAt()).subtract(from).multiply(shot.progress()));
     }
 
@@ -61,7 +61,8 @@ public final class Track {
         };
     }
 
-    private static double angle(Point2D from, Point2D to) {
+    /** The direction from one place to another, in radians. */
+    public static double angle(Point2D from, Point2D to) {
         return Math.atan2(to.getY() - from.getY(), to.getX() - from.getX());
     }
 
