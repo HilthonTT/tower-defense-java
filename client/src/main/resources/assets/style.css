@@ -2,7 +2,8 @@
    corners keep their shape at every size. */
 
 .root {
-    -fx-font-family: "Segoe UI", "Helvetica Neue", "DejaVu Sans", sans-serif;
+    /* Both fonts come with the game; see Fonts.java. */
+    -fx-font-family: "Nunito ExtraLight";
     -fx-font-size: 14px;
     ink: #43290f;
     faded: #6b4d2c;
@@ -41,17 +42,18 @@
 
 /* ---- Text ---- */
 
-.title { -fx-font-family: "Georgia", "DejaVu Serif", serif; -fx-font-size: 30px; -fx-font-weight: bold; }
-.heading { -fx-font-family: "Georgia", "DejaVu Serif", serif; -fx-font-size: 18px; -fx-font-weight: bold; }
+.title, .heading, .number, .news, .badge { -fx-font-family: "Lilita One"; }
+.title { -fx-font-size: 34px; }
+.heading { -fx-font-size: 20px; }
 .strong { -fx-font-weight: bold; }
-.number { -fx-font-size: 20px; -fx-font-weight: bold; }
+.number { -fx-font-size: 22px; }
 .stars { -fx-font-size: 34px; -fx-text-fill: #c47f00; }
 .quiet { -fx-text-fill: faded; }
 .gold, .bar > .gold { -fx-text-fill: #704200; -fx-font-weight: bold; }
 .good { -fx-text-fill: #2f6b1f; -fx-font-weight: bold; }
 .error, .bar > .error { -fx-text-fill: #9c1c10; -fx-font-weight: bold; }
-.news { -fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: ink; }
-.badge { -fx-text-fill: cream; -fx-font-weight: bold; }
+.news { -fx-font-size: 20px; -fx-text-fill: ink; }
+.badge { -fx-text-fill: cream; }
 
 /* ---- Buttons ---- */
 

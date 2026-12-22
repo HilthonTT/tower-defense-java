@@ -6,6 +6,7 @@ import com.hilthongames.towerdefense.client.screens.Navigator;
 import com.hilthongames.towerdefense.client.screens.game.GameScreen;
 import com.hilthongames.towerdefense.client.screens.login.LoginScreen;
 import com.hilthongames.towerdefense.client.screens.menu.MenuScreen;
+import com.hilthongames.towerdefense.client.ui.Fonts;
 import com.hilthongames.towerdefense.client.ui.Ui;
 import com.hilthongames.towerdefense.rules.GameMap;
 import com.hilthongames.towerdefense.rules.TowerType;
@@ -25,6 +26,7 @@ public final class TowerDefense extends Application implements Navigator {
 
     @Override
     public void start(Stage stage) {
+        Fonts.load();
         scene = new Scene(new LoginScreen(this), 1300, 704);
         scene.getStylesheets().add(
                 Objects.requireNonNull(getClass().getResource("/assets/style.css"), "style.css").toExternalForm());

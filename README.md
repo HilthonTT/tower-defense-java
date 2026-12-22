@@ -106,4 +106,5 @@ Optional extras:
 ## Credits
 
 The pictures are from [Kenney](https://kenney.nl): the Tower Defense (top-down) pack and the UI pack RPG extension,
-both CC0. The code is under the [MIT License](LICENSE).
+both CC0. The fonts are [Lilita One](https://fonts.google.com/specimen/Lilita+One) and
+[Nunito](https://fonts.google.com/specimen/Nunito), both under the SIL Open Font License. The code is under the [MIT License](LICENSE).

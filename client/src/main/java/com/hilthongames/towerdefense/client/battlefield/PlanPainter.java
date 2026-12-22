@@ -2,6 +2,7 @@ package com.hilthongames.towerdefense.client.battlefield;
 
 import com.hilthongames.towerdefense.client.graphics.Drawing;
 import com.hilthongames.towerdefense.client.graphics.Tiles;
+import com.hilthongames.towerdefense.client.ui.Fonts;
 import com.hilthongames.towerdefense.rules.Game;
 import com.hilthongames.towerdefense.rules.GameMap;
 import com.hilthongames.towerdefense.rules.Land;
@@ -12,7 +13,6 @@ import javafx.geometry.VPos;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
-import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextAlignment;
 
@@ -21,7 +21,7 @@ final class PlanPainter {
     private static final Color POSSIBLE = Color.web("#2ecc71");
     private static final Color IMPOSSIBLE = Color.web("#e74c3c");
     private static final Color CAPTION_BACKGROUND = Color.rgb(43, 28, 15, 0.82);
-    private static final Font CAPTION = Font.font("Segoe UI", FontWeight.BOLD, 17);
+    private static final Font CAPTION = Fonts.bold(17);
 
     private final Game game;
     /** The tile under the mouse; null when it is outside. */
