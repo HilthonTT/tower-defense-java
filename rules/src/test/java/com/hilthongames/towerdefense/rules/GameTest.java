@@ -47,6 +47,18 @@ class GameTest {
     }
 
     @Test
+    void anUpgradeDoesNotChangeWhenATowerLastShot() {
+        // Used to be negative after an upgrade to a faster level, so the tower kept flashing.
+        Tower tower = new Tower(TowerType.CANNON, new GameMap.Tile(0, 0), GameMap.BORDERLAND);
+        assertEquals(Integer.MAX_VALUE, tower.sinceShot());
+        Path road = GameMap.BORDERLAND.roads().getFirst().path();
+        tower.fireAt(new Enemy(0, EnemyType.SOLDIER, 50, road));
+        tower.ready();
+        tower.upgrade();
+        assertEquals(1, tower.sinceShot());
+    }
+
+    @Test
     void sameActionsGiveTheSameGame() {
         for (GameMap map : GameMap.values()) {
             assertEquals(ReplayTest.summary(ReplayTest.play(map)), ReplayTest.summary(ReplayTest.play(map)));

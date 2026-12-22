@@ -19,7 +19,7 @@ final class TowerPainter {
     static void drawTower(GraphicsContext g, Tower tower, double angle, double seconds) {
         double x = Drawing.pixel(tower.tile().centre().x());
         double y = Drawing.pixel(tower.tile().centre().y());
-        int sinceShot = tower.aim() == null ? Integer.MAX_VALUE : tower.stats().reload() - tower.reload();
+        int sinceShot = tower.sinceShot();
         // A rocket launcher shows its next rocket halfway through loading.
         boolean loaded = sinceShot > tower.stats().reload() / 2;
         g.setFill(Color.rgb(20, 20, 10, 0.25));

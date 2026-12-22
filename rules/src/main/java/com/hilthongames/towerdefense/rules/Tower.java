@@ -9,6 +9,8 @@ public final class Tower {
     private int level = 1;
     private int spent;
     private int reload;
+    /** What {@link #reload} started from at the last shot; an upgrade since then does not change it. */
+    private int fullReload;
     private int stunned;
     private Path.Point aim;
 
@@ -54,7 +56,8 @@ public final class Tower {
     }
 
     void fireAt(Enemy enemy) {
-        reload = stats().reload();
+        fullReload = stats().reload();
+        reload = fullReload;
         aim = enemy.position();
     }
 
@@ -105,6 +108,11 @@ public final class Tower {
     /** Ticks until it can fire again. */
     public int reload() {
         return reload;
+    }
+
+    /** Ticks it has been loading since its last shot; a very large number when it has not fired yet. */
+    public int sinceShot() {
+        return aim == null ? Integer.MAX_VALUE : fullReload - reload;
     }
 
     public boolean stunned() {
