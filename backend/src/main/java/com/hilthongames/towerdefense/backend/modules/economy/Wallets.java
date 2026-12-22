@@ -30,8 +30,7 @@ final class Wallets {
 
         // All changes to one player's wallets take turns, so the checks below cannot
         // race. A lock on one wallet is not enough: a reference covers all of them.
-        tx.list("SELECT pg_advisory_xact_lock(hashtextextended('wallets:' || ?, 0))", rs -> true,
-                playerId.toString());
+        tx.lock("wallets:" + playerId);
         tx.update("INSERT INTO economy.wallets (player_id, currency) VALUES (?, ?) ON CONFLICT DO NOTHING",
                 playerId, currency);
         long balance = tx.one("SELECT balance FROM economy.wallets WHERE player_id = ? AND currency = ?",

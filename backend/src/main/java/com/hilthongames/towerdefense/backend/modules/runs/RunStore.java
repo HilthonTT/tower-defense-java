@@ -46,7 +46,7 @@ final class RunStore {
 
     /** Two starts at once take turns, so the second closes the first. */
     void lockPlayer(Tx tx, UUID playerId) throws SQLException {
-        tx.list("SELECT pg_advisory_xact_lock(hashtextextended('runs:' || ?, 0))", rs -> true, playerId.toString());
+        tx.lock("runs:" + playerId);
     }
 
     void abandonOpen(Tx tx, UUID playerId, Instant now) throws SQLException {

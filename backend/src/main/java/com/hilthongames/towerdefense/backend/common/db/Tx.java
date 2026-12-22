@@ -60,6 +60,11 @@ public final class Tx {
         }
     }
 
+    /** Waits until no other transaction holds the lock with this name, and keeps it until this one ends. */
+    public void lock(String name) throws SQLException {
+        list("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> true, name);
+    }
+
     public void afterCommit(final Runnable action) {
         afterCommit.add(action);
     }

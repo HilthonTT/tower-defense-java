@@ -80,24 +80,7 @@ public final class WebServer implements AutoCloseable {
                 Tracing.Span span = Tracing.start(method + " " + route, Tracing.Kind.SERVER,
                         exchange.getRequestHeaders().getFirst("traceparent"))) {
             exchange.getResponseHeaders().set("traceparent", span.traceParent());
-            Response response;
-            try {
-                response = switch (cors.apply(exchange) ? Result.ok(Response.noContent())
-                        : dispatch(exchange, match)) {
-                    case Result.Success<Response>(Response value) -> value;
-                    case Result.Failure<Response>(ApiError error) -> Replies.problem(error, requestId);
-                };
-            } catch (RuntimeException e) {
-                if (e.getCause() instanceof SQLTransientConnectionException) {
-                    LOG.error("Request {}: no database connection available", requestId, e);
-                    response = Replies.problem(503, "unavailable", "The service is busy. Try again shortly.",
-                            requestId);
-                } else {
-                    LOG.error("Request {} {} {} failed", requestId, exchange.getRequestMethod(),
-                            exchange.getRequestURI().getPath(), e);
-                    response = Replies.problem(500, "server_error", "An unexpected error occurred.", requestId);
-                }
-            }
+            Response response = answer(exchange, match, requestId);
             span.with("http.response.status_code", Integer.toString(response.status()));
             if (response.status() >= 500) {
                 span.failed("status " + response.status());
@@ -106,6 +89,27 @@ public final class WebServer implements AutoCloseable {
             Metrics.global().seconds("http.server.request.duration", (System.nanoTime() - started) / 1e9,
                     Map.of("http.request.method", match == null ? "other" : method, "http.route", route,
                             "http.response.status_code", Integer.toString(response.status())));
+        }
+    }
+
+    /** Never throws because of the handler: what nobody expected becomes a 500 or 503. */
+    private Response answer(HttpExchange exchange, Router.Match match, String requestId) throws IOException {
+        if (cors.apply(exchange)) {
+            return Response.noContent();
+        }
+        try {
+            return switch (dispatch(exchange, match)) {
+                case Result.Success<Response>(Response value) -> value;
+                case Result.Failure<Response>(ApiError error) -> Replies.problem(error, requestId);
+            };
+        } catch (RuntimeException e) {
+            if (e.getCause() instanceof SQLTransientConnectionException) {
+                LOG.error("Request {}: no database connection available", requestId, e);
+                return Replies.problem(503, "unavailable", "The service is busy. Try again shortly.", requestId);
+            }
+            LOG.error("Request {} {} {} failed", requestId, exchange.getRequestMethod(),
+                    exchange.getRequestURI().getPath(), e);
+            return Replies.problem(500, "server_error", "An unexpected error occurred.", requestId);
         }
     }
 

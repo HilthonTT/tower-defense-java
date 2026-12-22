@@ -38,7 +38,7 @@ public final class Migrator {
     public void migrate(String schema, List<String> scripts) {
         db.tx(tx -> {
             // Instances that start together migrate one at a time.
-            tx.list("SELECT pg_advisory_xact_lock(hashtextextended('game-backend:migrations', 0))", rs -> true);
+            tx.lock("game-backend:migrations");
             tx.script("CREATE SCHEMA IF NOT EXISTS " + schema);
             tx.script("CREATE TABLE IF NOT EXISTS " + schema + ".schema_version ("
                     + "script text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())");
