@@ -7,6 +7,7 @@ import com.hilthongames.towerdefense.backend.common.Result;
 import com.hilthongames.towerdefense.backend.common.db.Db;
 import com.hilthongames.towerdefense.backend.common.db.Migrator;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -61,6 +62,33 @@ class EventBusTest {
         works.deliver(db, message, null);
         works.deliver(db, message, null);
         assertEquals(1, works.handled.sum());
+    }
+
+    @Test
+    void eventsThatWereNeverSentKeepTheirAttempts() {
+        // Used to lose an attempt with every slow batch, until they were parked without a single try.
+        Duration lease = Duration.ofSeconds(1);
+        bus = EventBus.inProcess(db, Clock.systemUTC(), new EventBus.Options(10, lease, Duration.ofSeconds(1), 1));
+        bus.addModule(SCHEMA);
+        bus.subscribe(SCHEMA, "slow", Happened.class, (tx, delivered) -> {
+            try {
+                Thread.sleep(lease.toMillis() * 4 / 5);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        for (String what : List.of("a", "b", "c")) {
+            db.tx(tx -> {
+                bus.publish(tx, SCHEMA, new Happened(what));
+                return null;
+            });
+        }
+
+        assertEquals(3, bus.deliverBatch(SCHEMA));
+
+        assertEquals(1, handled("slow"));
+        assertEquals(List.of(0, 0), db.tx(tx -> tx.list(
+                "SELECT attempts FROM event_bus_test.outbox WHERE processed_at IS NULL", rs -> rs.getInt(1))));
     }
 
     @Test

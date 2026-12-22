@@ -49,11 +49,21 @@ final class Outbox {
                 id));
     }
 
-    /** The transport was down: the events get their attempt back and are tried again shortly. */
-    void giveBack(String module, List<UUID> ids, String error) {
-        db.tx(tx -> tx.update("UPDATE " + module + ".outbox SET attempts = greatest(attempts - 1, 0), last_error = ?,"
-                + " available_at = now() + interval '2 seconds' WHERE id = ANY(?) AND processed_at IS NULL",
-                error, ids.toArray(UUID[]::new)));
+    /**
+     * These events were claimed but never sent: they get their attempt back and are tried again shortly. An event
+     * that another worker claimed in the meantime is left to that worker.
+     */
+    void giveBack(String module, List<Row> rows, String error) {
+        db.tx(tx -> {
+            for (Row row : rows) {
+                // Every claim counts an attempt, so another number means that someone else has it now.
+                tx.update("UPDATE " + module + ".outbox SET attempts = attempts - 1, last_error = ?,"
+                        + " available_at = now() + interval '2 seconds'"
+                        + " WHERE id = ? AND attempts = ? AND processed_at IS NULL",
+                        error, row.message().id(), row.attempts());
+            }
+            return null;
+        });
     }
 
     void retryLater(String module, UUID id, String error, double delaySeconds) {

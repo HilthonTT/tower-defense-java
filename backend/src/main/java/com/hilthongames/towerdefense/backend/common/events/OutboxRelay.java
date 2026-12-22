@@ -5,7 +5,6 @@ import com.hilthongames.towerdefense.backend.common.telemetry.Tracing;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,6 +44,8 @@ final class OutboxRelay {
             if (System.nanoTime() - sendUntil > 0) {
                 LOG.warn("The lease on {} events from {} ran out before they were sent; they are sent again later",
                         rows.size() - i, module);
+                // They were never tried, so this must not bring them closer to being parked.
+                outbox.giveBack(module, rows.subList(i, rows.size()), "The lease ran out before it was sent.");
                 break;
             }
             try {
@@ -54,8 +55,7 @@ final class OutboxRelay {
                     LOG.warn("Cannot send events from {} yet; they stay in the outbox: {}", module, e.getMessage());
                 }
                 // The transport is down for the rest of the batch too.
-                List<UUID> unsent = rows.subList(i, rows.size()).stream().map(row -> row.message().id()).toList();
-                outbox.giveBack(module, unsent, e.getMessage());
+                outbox.giveBack(module, rows.subList(i, rows.size()), e.getMessage());
                 return new Batch(rows.size(), true);
             }
         }
