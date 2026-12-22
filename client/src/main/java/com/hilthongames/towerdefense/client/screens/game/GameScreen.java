@@ -13,6 +13,7 @@ import com.hilthongames.towerdefense.rules.Tower;
 import com.hilthongames.towerdefense.rules.TowerType;
 import com.hilthongames.towerdefense.rules.Waves;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import javafx.animation.AnimationTimer;
@@ -63,6 +64,8 @@ public final class GameScreen extends BorderPane implements ControlPanel.Control
     private boolean paused;
     private boolean over;
     private TowerType placing;
+    /** The keys that are down now. */
+    private final Set<KeyCode> held = EnumSet.noneOf(KeyCode.class);
     /** A tower or an obstacle. */
     private GameMap.Tile selected;
     private GameMap.Tile pointer;
@@ -95,6 +98,7 @@ public final class GameScreen extends BorderPane implements ControlPanel.Control
         view.surface().setOnMousePressed(this::click);
         // A filter, so Space works even when a button was the last thing clicked.
         addEventFilter(KeyEvent.KEY_PRESSED, this::key);
+        addEventFilter(KeyEvent.KEY_RELEASED, event -> held.remove(event.getCode()));
         tell(map.description());
         coming.show(game);
         refresh();
@@ -214,6 +218,7 @@ public final class GameScreen extends BorderPane implements ControlPanel.Control
         if (over) {
             return;
         }
+        panel.keepPlaying();
         placing = placing == type ? null : type;
         selected = null;
         panel.hint(placing == null ? "" : type.description() + " Click a free tile to build.");
@@ -250,12 +255,14 @@ public final class GameScreen extends BorderPane implements ControlPanel.Control
 
     @Override
     public void togglePause() {
+        panel.keepPlaying();
         paused = !paused;
         panel.showPaused(paused);
     }
 
     @Override
     public void changeSpeed() {
+        panel.keepPlaying();
         speed = speed % MAX_SPEED + 1;
         panel.showSpeed(speed);
     }
@@ -316,30 +323,36 @@ public final class GameScreen extends BorderPane implements ControlPanel.Control
     }
 
     private void key(KeyEvent event) {
-        if (over) {
+        KeyCode code = event.getCode();
+        Runnable command = command(code);
+        if (over || command == null || event.isShortcutDown() || event.isAltDown()) {
             return;
         }
-        KeyCode code = event.getCode();
-        switch (code) {
-            case SPACE -> nextWave();
-            case P -> togglePause();
-            case F -> changeSpeed();
-            case U -> upgrade();
-            case C -> clear();
-            case S -> sell();
-            case ESCAPE -> {
+        // The system repeats a key that is held down, which would pause and go on, or pick up and put down, in turns.
+        if (held.add(code)) {
+            command.run();
+            showCursor();
+        }
+        event.consume();
+    }
+
+    /** What a key does, or null. */
+    private Runnable command(KeyCode code) {
+        return switch (code) {
+            case SPACE -> this::nextWave;
+            case P -> this::togglePause;
+            case F -> this::changeSpeed;
+            case U -> this::upgrade;
+            case C -> this::clear;
+            case S -> this::sell;
+            case ESCAPE -> () -> {
                 letGo();
                 refresh();
-            }
-            default -> {
-                if (!code.isDigitKey()) {
-                    return;
-                }
-                chooseNumber(code.getName().charAt(code.getName().length() - 1) - '0');
-            }
-        }
-        showCursor();
-        event.consume();
+            };
+            default -> code.isDigitKey()
+                    ? () -> chooseNumber(code.getName().charAt(code.getName().length() - 1) - '0')
+                    : null;
+        };
     }
 
     /** @param number as on the knob of the button, from 1 */
